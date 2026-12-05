@@ -41,8 +41,8 @@ Scholomance
 - **Unit tooltips:** hovering a player you know adds the rating line and the note.
 - **Right-click menus** (unit frames, chat names, friends, guild): an "LFG Notes" entry to rate
   in one click or open the note.
-- **Player list** (`/lfgnotes`): search by name, note or place, filter by rating, sort by last
-  seen, name, rating or times together. The detail panel lets you edit everything and has
+- **Player list** (`/lfgnotes`): search by name, note or place, filter by rating and by class (one
+  or more), sort by last seen, name, rating, times together or gear score. The detail panel lets you edit everything and has
   buttons for Whisper, Invite, Add friend (the rating becomes the friend note) and Delete.
   Right-click a row for the same actions. "+" adds a player by name.
 - **Guild sync:** guild mates who also use the add-on share their ratings automatically.

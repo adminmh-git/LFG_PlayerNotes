@@ -50,6 +50,40 @@ local entries = {}
 local offset = 0
 local selectedKey
 local filterKey, sortKey, searchText = "all", "last", ""
+local classFilter = {}  -- [CLASS] = true; empty = all classes
+
+local CLASS_ORDER = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID",
+    "DEATHKNIGHT", "MONK", "DEMONHUNTER", "EVOKER" }
+
+-- Classes that occur in your list, in the usual order (unknown ones last).
+local function ListClasses()
+    local present = {}
+    for _, p in pairs(ns.db.players) do
+        if type(p.class) == "string" and p.class ~= "" then present[p.class] = (present[p.class] or 0) + 1 end
+    end
+    local list, seen = {}, {}
+    for _, class in ipairs(CLASS_ORDER) do
+        if present[class] then list[#list + 1] = class; seen[class] = true end
+    end
+    local rest = {}
+    for class in pairs(present) do if not seen[class] then rest[#rest + 1] = class end end
+    table.sort(rest)
+    for _, class in ipairs(rest) do list[#list + 1] = class end
+    return list, present
+end
+
+local function ClassFilterText()
+    local chosen = {}
+    for _, class in ipairs(CLASS_ORDER) do if classFilter[class] then chosen[#chosen + 1] = class end end
+    for class in pairs(classFilter) do
+        local known = false
+        for _, c in ipairs(CLASS_ORDER) do if c == class then known = true end end
+        if not known then chosen[#chosen + 1] = class end
+    end
+    if #chosen == 0 then return "Class: All" end
+    if #chosen == 1 then return "Class: |c" .. ns.ClassHex(chosen[1]) .. (ns.ClassName(chosen[1]) or chosen[1]) .. "|r" end
+    return "Class: " .. #chosen .. " selected"
+end
 
 local function Option(list, key)
     for _, item in ipairs(list) do if item.key == key then return item end end
@@ -61,6 +95,7 @@ end
 ---------------------------------------------------------------------------
 
 local function Matches(p)
+    if next(classFilter) and not (p.class and classFilter[p.class]) then return false end
     local filter = Option(FILTERS, filterKey)
     local rating = ns.Effective(p)
     if filter.rating and rating ~= filter.rating then return false end
@@ -484,6 +519,7 @@ local function Refresh()
     UpdateDetail()
     frame.filterButton:SetText("Filter: " .. Option(FILTERS, filterKey).label)
     frame.sortButton:SetText("Sort: " .. Option(SORTS, sortKey).label)
+    frame.classButton:SetText(ClassFilterText())
 end
 
 -- Settings entries, shared by the list's Settings button and the minimap menu.
@@ -549,10 +585,29 @@ local function OpenSettings(owner)
     end)
 end
 
+local function OpenClassMenu(owner)
+    W.Menu(owner, function(root)
+        root:CreateTitle("Show classes")
+        root:CreateRadio("All classes", function() return next(classFilter) == nil end,
+            function() wipe(classFilter); offset = 0; Refresh() end)
+        local classes, counts = ListClasses()
+        for _, class in ipairs(classes) do
+            local label = "|c" .. ns.ClassHex(class) .. (ns.ClassName(class) or class) .. "|r |cff8f8578("
+                .. counts[class] .. ")|r"
+            root:CreateCheckbox(label, function() return classFilter[class] == true end,
+                function()
+                    classFilter[class] = not classFilter[class] or nil
+                    offset = 0
+                    Refresh()
+                end)
+        end
+    end)
+end
+
 local function Build()
     frame = W.Window("LFGPlayerNotesList", WIDTH, HEIGHT, ns.TITLE)
 
-    local search = W.EditBox(frame, 190, 22, false)
+    local search = W.EditBox(frame, 160, 22, false)
     search:SetPoint("TOPLEFT", 12, -42)
     search:SetHint("Search name, note, place")
     search:SetScript("OnTextChanged", function(self)
@@ -563,7 +618,7 @@ local function Build()
     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     frame.search = search
 
-    frame.filterButton = W.Button(frame, "Filter", 132, 22, function(self)
+    frame.filterButton = W.Button(frame, "Filter", 118, 22, function(self)
         W.Menu(self, function(root)
             for _, item in ipairs(FILTERS) do
                 local label = item.label
@@ -574,7 +629,17 @@ local function Build()
         end)
     end)
     frame.filterButton:SetPoint("LEFT", search, "RIGHT", 6, 0)
-    frame.sortButton = W.Button(frame, "Sort", 150, 22, function(self)
+    frame.classButton = W.Button(frame, "Class: All", 112, 22, function(self, button)
+        if button == "RightButton" then
+            wipe(classFilter); offset = 0; Refresh()
+        else
+            OpenClassMenu(self)
+        end
+    end)
+    frame.classButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    frame.classButton:SetPoint("LEFT", frame.filterButton, "RIGHT", 6, 0)
+    W.SetTooltip(frame.classButton, "Class filter", "Tick one or more classes. Right-click: all classes.")
+    frame.sortButton = W.Button(frame, "Sort", 126, 22, function(self)
         W.Menu(self, function(root)
             for _, item in ipairs(SORTS) do
                 root:CreateRadio(item.label, function() return sortKey == item.key end,
@@ -582,13 +647,13 @@ local function Build()
             end
         end)
     end)
-    frame.sortButton:SetPoint("LEFT", frame.filterButton, "RIGHT", 6, 0)
+    frame.sortButton:SetPoint("LEFT", frame.classButton, "RIGHT", 6, 0)
     local add = W.Button(frame, "+", 24, 22, function() StaticPopup_Show("LFG_PLAYER_NOTES_ADD") end)
     add:SetPoint("LEFT", frame.sortButton, "RIGHT", 6, 0)
     W.SetTooltip(add, "Add a player", "Type a name to rate someone you did not group with.")
-    local settings = W.Button(frame, "Settings", 80, 22, function(self) OpenSettings(self) end)
+    local settings = W.Button(frame, "Settings", 70, 22, function(self) OpenSettings(self) end)
     settings:SetPoint("TOPRIGHT", -12, -42)
-    local rate = W.Button(frame, "Your group", 86, 22, function() ns.Tracker:OpenManualPrompt() end)
+    local rate = W.Button(frame, "Your group", 80, 22, function() ns.Tracker:OpenManualPrompt() end)
     rate:SetPoint("RIGHT", settings, "LEFT", -6, 0)
     W.SetTooltip(rate, "Your group", "Gear scores and ratings of your current group (or the last one).")
 
@@ -670,6 +735,7 @@ function L:Open(name, create, focusNote)
     if key then
         -- Make sure the player is visible in the list.
         filterKey, searchText = "all", ""
+        wipe(classFilter)
         frame.search:SetText("")
         Refresh()
         for index, entry in ipairs(entries) do

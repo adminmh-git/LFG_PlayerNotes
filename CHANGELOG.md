@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- Player list: class filter. Tick one or more classes (only classes in your list are offered,
+  with their count). Right-click the button or choose "All classes" to show everyone again.
+
 ## 0.3.0
 
 - Gear score: the last gear score seen for every player, with the date. Group members are
