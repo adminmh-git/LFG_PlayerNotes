@@ -1,0 +1,86 @@
+# LFG - Player Notes
+
+An add-on for **World of Warcraft: Forever** that remembers everyone you grouped with and lets
+you rate them. Your ratings show up at a glance in the Group Finder add-on
+**LFG - How It Should Be** by Always Fourth (on CurseForge), in unit tooltips, and in the
+add-on's own player list.
+
+```
+Groups
+Grimbold Axe [x]                               60  [roles]     <- you rated a member "Avoid"
+Stratholme
+
+Lyra Dawn [*]                                  59  [roles]     <- "Great"
+Scholomance
+```
+
+## What it does
+
+- **Remembers who you played with.** Everyone in your party or raid is saved with class,
+  level, role, the place (zone, or the dungeon once you enter it together), the date and how
+  often you grouped. A `/reload` inside a dungeon does not lose the group.
+- **Rate players:**
+  - Rating: **Avoid**, **OK**, **Good**, **Great**. Click the selected one again to clear it.
+  - Role: Tank, Healer, DPS. The role the group assigned is filled in for you.
+  - Tags: Knows tactics, Friendly, Strong player, Fair looter, Ninja looter, Left early,
+    Toxic, AFK, Reckless pulls, Weak player.
+  - Free note.
+- **Asks after a dungeon.** When you leave a dungeon, or the group ends inside one, after at
+  least 5 minutes, a small "Rate your group" window opens with everyone who was there. It never
+  opens in combat, and it does not open when everyone is already rated. You can turn it off, or
+  turn it on for raids too. `/lfgnotes rate` opens it any time.
+- **In LFG - How It Should Be:**
+  - Groups, Solo Players and Whispers get an icon right after the name. For groups the icon
+    belongs to the most notable member you know: anyone rated Avoid first, then the leader,
+    then the best-rated member. Players you grouped with but did not rate get a grey dot
+    (setting).
+  - Hover the icon: everyone you know in that group, with rating, role, tags and note. Click
+    it to open the player, right-click it to rate.
+  - The row's hover tooltip gets a "Played with" section.
+  - The details panel and the invite popup show the icon next to the player's name.
+- **Unit tooltips:** hovering a player you know adds the rating line and the note.
+- **Right-click menus** (unit frames, chat names, friends, guild): an "LFG Notes" entry to rate
+  in one click or open the note.
+- **Player list** (`/lfgnotes`): search by name, note or place, filter by rating, sort by last
+  seen, name, rating or times together. The detail panel lets you edit everything and has
+  buttons for Whisper, Invite, Add friend (the rating becomes the friend note) and Delete.
+  Right-click a row for the same actions. "+" adds a player by name.
+- **History from day one:** if you use **ForeverDungeonJournal**, each character imports the
+  runs it logged before this add-on was installed (party members per run), once.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/lfgnotes` | open or close the player list |
+| `/lfgnotes rate` | rate your current group, or the last one |
+| `/lfgnotes First Last` | open (or add) a player |
+| `/lfgnotes import` | read this character's ForeverDungeonJournal runs again |
+
+## Install
+
+1. Download `LFG_PlayerNotes-<version>-forever.zip` from the latest release.
+2. Unpack it into `World of Warcraft\_forever_\Interface\AddOns\`, so that you get
+   `AddOns\LFG_PlayerNotes\LFG_PlayerNotes.toc`.
+3. Restart the game fully (a new add-on is only found at start-up).
+
+LFG - How It Should Be is optional: without it you still get the tracking, the rating window,
+tooltips, menus and the player list.
+
+## Saved data
+
+Account-wide (`LFG_PlayerNotesDB`), so all your characters share the same ratings. Each
+rating remembers which of your characters made it. Names are stored as "First Last" (WoW
+Forever names are unique per region).
+
+## Notes
+
+- Nothing in LFG - How It Should Be is changed on disk; the add-on hooks it at runtime. If a
+  future version renames the hooked functions, the LFG part switches itself off with one chat
+  message, and the rest keeps working.
+- No extra server traffic: no /who lookups, no addon messages.
+- Planned: sharing ratings with guild mates who also use the add-on.
+
+## License
+
+GPLv3, see `LICENSE`.
