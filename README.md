@@ -45,6 +45,20 @@ Scholomance
   seen, name, rating or times together. The detail panel lets you edit everything and has
   buttons for Whisper, Invite, Add friend (the rating becomes the friend note) and Delete.
   Right-click a row for the same actions. "+" adds a player by name.
+- **Guild sync:** guild mates who also use the add-on share their ratings automatically.
+  - Shared: rating, role, tags. Notes only when you share them: the setting "Share my notes too",
+    or the "Share with guild" box per player. Guild ratings never change yours.
+  - Where you have no rating yourself, the guild's shows instead (faded icon, "(guild)").
+    One guild mate rating someone Avoid is enough for the Avoid icon, otherwise it is the
+    average.
+  - Tooltips and the player list name who rated what ("Guild: [icon] Bren Harrow (Tank)").
+  - When you log in you get everything new from everyone online, and they get yours. Later
+    changes go out a few seconds after your last click.
+  - All your characters are one voice. Untick a guild mate under Guild sync > Guild members to
+    ignore their ratings.
+- **Minimap button:** left-click opens the list. Right-click opens a menu to rate your group,
+  sync with the guild or change settings. EllesmereUI and other minimap bars collect it like
+  any LibDBIcon button. `/lfgnotes minimap` shows or hides it.
 - **History from day one:** if you use **ForeverDungeonJournal**, each character imports the
   runs it logged before this add-on was installed (party members per run), once.
 
@@ -56,6 +70,8 @@ Scholomance
 | `/lfgnotes rate` | rate your current group, or the last one |
 | `/lfgnotes First Last` | open (or add) a player |
 | `/lfgnotes import` | read this character's ForeverDungeonJournal runs again |
+| `/lfgnotes sync` | ask your guild for new ratings now |
+| `/lfgnotes minimap` | show or hide the minimap button |
 
 ## Install
 
@@ -78,8 +94,11 @@ Forever names are unique per region).
 - Nothing in LFG - How It Should Be is changed on disk; the add-on hooks it at runtime. If a
   future version renames the hooked functions, the LFG part switches itself off with one chat
   message, and the rest keeps working.
-- No extra server traffic: no /who lookups, no addon messages.
-- Planned: sharing ratings with guild mates who also use the add-on.
+- No /who lookups. The only traffic is guild sync: addon messages in the guild channel
+  (AceComm, prefix `LFGPN1`), only while "Share ratings with my guild" is on. Nothing is sent
+  during a chat lockdown; it goes out afterwards.
+- Bundled libraries (LibStub, CallbackHandler, AceComm-3.0, ChatThrottleLib, LibDataBroker,
+  LibDBIcon) are unmodified; see `Libs/THIRD_PARTY_NOTICES.txt`.
 
 ## License
 

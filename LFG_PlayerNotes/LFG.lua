@@ -64,21 +64,23 @@ local function KnownPlayers(entry)
     return known
 end
 
--- The one player whose icon the row shows.
+-- The one player whose icon the row shows (own ratings first, then the
+-- guild's where you have none).
 local function Notable(known)
-    local best
+    local best, bestRating
     for _, item in ipairs(known) do
-        if item.p.rating == 1 then return item end
+        if ns.Effective(item.p) == 1 then return item end
     end
     for _, item in ipairs(known) do
-        if item.leader and ns.HasOpinion(item.p) then return item end
+        if item.leader and ns.IsKnown(item.p) then return item end
     end
     for _, item in ipairs(known) do
-        if item.p.rating and (not best or item.p.rating > best.p.rating) then best = item end
+        local rating = ns.Effective(item.p)
+        if rating and (not best or rating > bestRating) then best, bestRating = item, rating end
     end
     if best then return best end
     for _, item in ipairs(known) do
-        if ns.HasOpinion(item.p) then return item end
+        if ns.IsKnown(item.p) then return item end
     end
     if ns.Setting("showSeen") then
         for _, item in ipairs(known) do if item.leader then return item end end
@@ -135,7 +137,11 @@ local function UpdateBadge(row)
         item = Notable(badge.known)
     end
     badge.item = item
-    if item then badge.icon:SetTexture(ns.Look(item.p).icon) end
+    if item then
+        local look, fromGuild = ns.Look(item.p)
+        badge.icon:SetTexture(look.icon)
+        badge.icon:SetAlpha(fromGuild and 0.7 or 1)
+    end
     PlaceBadge(row)
 end
 
@@ -247,7 +253,7 @@ end
 local function WithIcon(details, member)
     if not ns.db or not ns.Setting("lfgBadges") then return details end
     local p = ns.Get(Field(member, "name", "string"))
-    if not p or not (ns.HasOpinion(p) or ns.Setting("showSeen")) then return details end
+    if not p or not (ns.IsKnown(p) or ns.Setting("showSeen")) then return details end
     local icon = ns.IconMarkup(p, 14)
     if type(details) ~= "string" or details == "" then return icon end
     return details .. " " .. icon
@@ -293,7 +299,7 @@ local function Install()
 end
 
 ns.Listen(function(what)
-    if what == "player" or what == "import" or what == "settings" then RefreshRows() end
+    if what == "player" or what == "import" or what == "settings" or what == "guild" then RefreshRows() end
 end)
 
 if not Install() then

@@ -13,12 +13,15 @@ from lupa.lua54 import LuaRuntime
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "LFG_PlayerNotes"
 toc = (ROOT / "LFG_PlayerNotes.toc").read_text(encoding="utf-8")
-files = [l.strip() for l in toc.splitlines() if l.strip() and not l.startswith("#")]
+# Embedded libraries (Libs\\) are upstream code; the mock provides fakes for them.
+files = [l.strip() for l in toc.splitlines() if l.strip() and not l.startswith("#") and not l.startswith("Libs")]
 sources = {}
 for name in files:
     src = (ROOT / name).read_text(encoding="utf-8")
     ast.parse(src)
     sources[name] = src
+for lib in [l.strip() for l in toc.splitlines() if l.startswith("Libs")]:
+    assert (ROOT / lib.replace("\\", "/")).exists(), "missing library file " + lib
 print("syntax OK:", ", ".join(files))
 
 MOCK = r'''
@@ -159,7 +162,35 @@ function hooksecurefunc(tbl, name, fn)
   tbl[name] = function(...) local r = table.pack(orig(...)); fn(...); return table.unpack(r, 1, r.n) end
 end
 timers = {}
-C_Timer = { After = function(_, fn) table.insert(timers, fn) end }
+C_Timer = { After = function(_, fn) table.insert(timers, fn) end, NewTicker = function(_, fn) return {} end }
+inGuild, lockdown = true, false
+function IsInGuild() return inGuild end
+C_ChatInfo = { InChatMessagingLockdown = function() return lockdown end }
+
+---------------------------------------------------------------- fake libraries
+netOut, commHandlers = {}, {}
+local libs = {}
+libs["LibDataBroker-1.1"] = { objects = {},
+  NewDataObject = function(self, name, obj) self.objects[name] = obj; return obj end,
+  GetDataObjectByName = function(self, name) return self.objects[name] end }
+libs["LibDBIcon-1.0"] = { registered = {},
+  Register = function(self, name, obj, db) self.registered[name] = { obj = obj, db = db, shown = not db.hide } end,
+  Show = function(self, name) self.registered[name].shown = true end,
+  Hide = function(self, name) self.registered[name].shown = false end }
+libs["AceComm-3.0"] = { Embed = function(_, target)
+  function target:RegisterComm(prefix, fn) commHandlers[prefix] = fn end
+  function target:SendCommMessage(prefix, text, dist, to, prio)
+    assert(prio == "BULK" or prio == "NORMAL" or prio == "ALERT")
+    table.insert(netOut, { prefix = prefix, text = text, dist = dist })
+  end
+end }
+LibStub = setmetatable({}, { __call = function(_, name, silent)
+  local lib = libs[name]
+  if not lib and not silent then error("no library " .. name) end
+  return lib
+end })
+function Deliver(prefix, text, dist, sender) local fn = commHandlers[prefix]; if fn then fn(prefix, text, dist, sender) end end
+function TakeOut() local out = netOut; netOut = {}; return out end
 function RunTimers() local list = timers; timers = {}; for _, fn in ipairs(list) do fn() end end
 
 ---------------------------------------------------------------- tooltip, menus, popups
@@ -208,8 +239,9 @@ zone = "Eastern Plaguelands"
 function UnitExists(u) return u == "player" or units[u] ~= nil end
 function UnitIsUnit(a, b) return a == b end
 function UnitIsPlayer(u) return UnitExists(u) end
+ME = { "Aldric", "Stone" }
 function UnitName(u)
-  if u == "player" then return "Aldric", "Stone" end
+  if u == "player" then return ME[1], ME[2] end
   local x = units[u]; if x then return x[1], x[2] end
 end
 function UnitClass(u) local x = units[u]; if x then return x[3], x[3] end; if u == "player" then return "Paladin", "PALADIN" end end
@@ -261,14 +293,20 @@ function MakeHost()
 end
 '''
 
-lua = LuaRuntime(unpack_returned_tuples=True)
-lua.execute(MOCK)
+def make_runtime(first="Aldric", last="Stone", seed=1):
+    rt = LuaRuntime(unpack_returned_tuples=True)
+    rt.execute(MOCK)
+    rt.execute('ME = { "%s", "%s" }; math.randomseed(%d)' % (first, last, seed))
+    return rt
+
+lua = make_runtime()
 G = lua.globals()
 
-def load_addon(ns_table=None):
-    ns = ns_table or lua.table()
+def load_addon(ns_table=None, rt=None):
+    rt = rt or lua
+    ns = ns_table or rt.table()
     for name in files:
-        chunk = lua.eval("function(src, name) local f, err = load(src, '@' .. name); if not f then error(err) end; return f end")(sources[name], name)
+        chunk = rt.eval("function(src, name) local f, err = load(src, '@' .. name); if not f then error(err) end; return f end")(sources[name], name)
         chunk("LFG_PlayerNotes", ns)
     return ns
 
@@ -365,7 +403,7 @@ end
 walk(LFGPlayerNotesList)
 for _, c in ipairs(allFrames) do if c.chips and c.note then detailPanel = c end end
 ''')
-check(lua.eval('#listRows == 20'), "20 list rows")
+check(lua.eval("#listRows == 21"), "21 list rows")
 check(lua.eval('listRows[1].entry ~= nil'), "list filled")
 check(lua.eval('detailPanel ~= nil and detailPanel.name:GetText():find("Grimbold Axe")'), "detail shows the selected player")
 check(lua.eval('detailPanel.note:HasFocus()'), "note box focused")
@@ -459,6 +497,7 @@ saved = LFG_PlayerNotesDB
 allFrames = {}
 timers = {}
 for n in pairs(named) do _G[n] = nil end
+LibStub("LibDataBroker-1.1").objects = {}; LibStub("LibDBIcon-1.0").registered = {}; commHandlers = {}
 named = {}
 UISpecialFrames = {}
 MakeHost()
@@ -483,6 +522,7 @@ saved.session = { id = NOW - 5000, members = { ["lyra dawn"] = { name = "Lyra Da
 allFrames = {}
 timers = {}
 for n in pairs(named) do _G[n] = nil end
+LibStub("LibDataBroker-1.1").objects = {}; LibStub("LibDBIcon-1.0").registered = {}; commHandlers = {}
 named = {}
 UISpecialFrames = {}
 MakeHost()
@@ -499,4 +539,141 @@ check(lua.eval('ns.db.lastGroup and ns.db.lastGroup.members[1].name == "Lyra Daw
 
 errors = lua.eval('LFG_PlayerNotes_LastError')
 check(errors is None, "no addon errors reported (" + str(errors) + ")")
+
+# ---------------------------------------------------------------- 10. minimap button
+print("10. minimap button")
+check(lua.eval('LibStub("LibDBIcon-1.0").registered.LFG_PlayerNotes ~= nil'), "LibDBIcon button registered")
+run('obj = LibStub("LibDataBroker-1.1").objects.LFG_PlayerNotes; ns.List:Toggle(); LFGPlayerNotesList:Hide(); obj.OnClick(nil, "LeftButton")')
+check(lua.eval('LFGPlayerNotesList:IsShown()'), "left-click opens the list")
+run('obj.OnClick(nil, "LeftButton")')
+check(lua.eval('not LFGPlayerNotesList:IsShown()'), "left-click again closes it")
+run('obj.OnClick(nil, "RightButton")')
+check(lua.eval('FindItem(LastMenu, "Rate current") ~= nil and FindItem(LastMenu, "Guild sync") ~= nil and FindItem(LastMenu, "^Settings") ~= nil'), "right-click menu: rate, guild sync, settings")
+run('tt = { lines = {}, AddLine = function(self, t) table.insert(self.lines, t) end }; obj.OnTooltipShow(tt)')
+check(lua.eval('TooltipText(tt):find("players") and TooltipText(tt):find("Guild")'), "tooltip shows counts and guild status")
+run('FindItem(LastMenu, "Hide minimap").fn()')
+check(lua.eval('ns.db.minimap.hide == true and not LibStub("LibDBIcon-1.0").registered.LFG_PlayerNotes.shown'), "hide from the menu")
+run('SlashCmdList.LFGPLAYERNOTES("minimap")')
+check(lua.eval('ns.db.minimap.hide == false and LibStub("LibDBIcon-1.0").registered.LFG_PlayerNotes.shown'), "/lfgnotes minimap brings it back")
+
+# ---------------------------------------------------------------- 11. guild sync between two players
+print("11. guild sync (two players)")
+A = make_runtime("Aldric", "Stone", 11)
+B = make_runtime("Bren", "Harrow", 22)
+for rt in (A, B):
+    rt.execute('MakeHost()')
+    rt.globals().ns = load_addon(rt=rt)
+    rt.execute('FireEvent("ADDON_LOADED", "LFG_PlayerNotes"); FireEvent("PLAYER_LOGIN")')
+
+def pump(online_a=True, online_b=True, rounds=30):
+    """Runs timers and delivers GUILD messages until nothing moves."""
+    for _ in range(rounds):
+        moved = False
+        for rt in (A, B):
+            rt.execute('RunTimers()')
+        for src, dst, sender, src_on, dst_on in ((A, B, "Aldric Stone-93", online_a, online_b),
+                                                 (B, A, "Bren Harrow", online_b, online_a)):
+            out = list(src.eval('TakeOut()').values())
+            for m in out:
+                moved = True
+                if src_on and dst_on:
+                    dst.globals().Deliver(m.prefix, m.text, m.dist, sender)
+        if not moved:
+            break
+
+A.execute('''
+ns.SetRating("Tilly Brook", 4); ns.SetTag("Tilly Brook", "tactics", true); ns.SetNote("Tilly Brook", "private note")
+ns.SetRating("Grim Reaper", 1); ns.SetShareNote("Grim Reaper", true); ns.SetNote("Grim Reaper", "ninja-looted~the|sword^twice")
+''')
+B.execute('ns.SetRating("Lyra Dawn", 3); ns.SetRole("Lyra Dawn", "HEALER")')
+pump()
+accA, accB = A.eval('ns.db.accountId'), B.eval('ns.db.accountId')
+check(accA != accB, "different account ids")
+vote = B.eval('ns.db.guild["%s"] and ns.db.guild["%s"].votes["tilly brook"]' % (accA, accA))
+check(vote is not None and vote.r == 4 and vote.tg.tactics and vote.n is None, "B got A's rating and tag, not the private note")
+check(B.eval('ns.db.guild["%s"].votes["grim reaper"].n' % accA) == "ninja-looted~the|sword^twice", "shared note survives ~ | ^")
+check(B.eval('ns.db.guild["%s"].name' % accA) == "Aldric Stone", "author shown without the realm suffix")
+check(A.eval('ns.db.guild["%s"].votes["lyra dawn"].r == 3 and ns.db.guild["%s"].votes["lyra dawn"].ro == "HEALER"' % (accB, accB)), "A got B's rating and role")
+check(B.eval('ns.db.players["grim reaper"] ~= nil and ns.db.players["grim reaper"].count == 0'), "guild-only player appears in B's list")
+check(B.eval('select(1, ns.Effective(ns.db.players["grim reaper"])) == 1 and select(2, ns.Effective(ns.db.players["grim reaper"]))'), "B's effective rating comes from the guild")
+check(B.eval('ns.db.players["grim reaper"].rating == nil'), "guild votes never change own ratings")
+
+# live change
+A.execute('NOW = NOW + 5; ns.SetRating("Tilly Brook", 3)')
+pump()
+check(B.eval('ns.db.guild["%s"].votes["tilly brook"].r' % accA) == 3, "live change arrives")
+# delete -> tombstone
+A.execute('NOW = NOW + 5; ns.Delete("Tilly Brook")')
+pump()
+check(B.eval('ns.db.guild["%s"].votes["tilly brook"] == nil' % accA), "deleted rating is removed for the guild")
+check(A.eval('ns.db.tombstones["tilly brook"] ~= nil'), "tombstone kept")
+A.execute('NOW = NOW + 5; ns.SetRating("Tilly Brook", 2)')
+check(A.eval('ns.db.tombstones["tilly brook"] == nil'), "re-rating clears the tombstone")
+pump()
+check(B.eval('ns.db.guild["%s"].votes["tilly brook"].r' % accA) == 2, "re-rated player is shared again")
+
+# B offline: A rates two more, then B logs in again
+A.execute('NOW = NOW + 60; ns.SetRating("Offline Guy", 4); ns.SetRating("Second Guy", 2)')
+pump(online_b=False)
+check(B.eval('ns.db.guild["%s"].votes["offline guy"] == nil' % accA), "nothing arrives while B is offline")
+B.execute('NOW = NOW + 3600')
+A.execute('NOW = NOW + 3600')
+B.execute('ns.Sync:Hello()')
+pump()
+check(B.eval('ns.db.guild["%s"].votes["offline guy"].r == 4 and ns.db.guild["%s"].votes["second guy"].r == 2' % (accA, accA)), "catch-up after B comes back online")
+
+# nothing new: A answers B's hello with K only
+A.execute('NOW = NOW + 3600')
+B.execute('NOW = NOW + 3600; ns.Sync:Hello()')
+for rt in (A, B):
+    rt.execute('RunTimers()')
+q = list(B.eval('TakeOut()').values())
+A.globals().Deliver(q[0].prefix, q[0].text, q[0].dist, "Bren Harrow")
+sent = [m.text for m in A.eval('TakeOut()').values()]
+check(any(t.startswith("K~") for t in sent) and not any(t.startswith("D~") for t in sent), "nothing new: A answers with K only, no records")
+
+# ignore a guild mate
+B.execute('ns.Sync:SetIgnored("%s", true)' % accA)
+check(B.eval('#ns.GuildVotes(ns.db.players["grim reaper"]) == 0 and ns.Effective(ns.db.players["grim reaper"]) == nil'), "ignored guild mate's votes are hidden")
+B.execute('ns.Sync:SetIgnored("%s", false)' % accA)
+
+# LFG badge from a guild vote only
+B.execute('''
+brow = LFGEnhanced.MakeRow(false)
+LFGEnhanced.SetListing(brow, { name = "Grim Reaper", members = { { name = "Grim Reaper", isLeader = true } } }, false)
+''')
+check(B.eval('brow.lfgPlayerNotes:IsShown() and brow.lfgPlayerNotes.icon.file:find("NotReady") and brow.lfgPlayerNotes.icon.alpha == 0.7'), "LFG row: guild Avoid shown (faded)")
+B.execute('GameTooltip:ClearLines(); LFGEnhanced.PopulateListingTooltip(GameTooltip, { name = "Grim Reaper", members = { { name = "Grim Reaper", isLeader = true } } })')
+check(B.eval('TooltipText(GameTooltip):find("Guild:") and TooltipText(GameTooltip):find("Aldric Stone") and TooltipText(GameTooltip):find("ninja")'), "tooltip names the guild mate and the shared note")
+B.execute('ns.SetSetting("useGuild", false)')
+check(B.eval('not brow.lfgPlayerNotes:IsShown() or brow.lfgPlayerNotes.icon.file:find("Gray")'), "guild ratings can be switched off")
+B.execute('ns.SetSetting("useGuild", true)')
+
+# share-notes setting resends notes
+A.execute('NOW = NOW + 100; ns.SetNote("Second Guy", "slow but nice")')
+pump()
+check(B.eval('ns.db.guild["%s"].votes["second guy"].n == nil' % accA), "note not shared by default")
+A.execute('NOW = NOW + 100; ns.SetSetting("shareNotes", true)')
+pump()
+check(B.eval('ns.db.guild["%s"].votes["second guy"].n' % accA) == "slow but nice", "switching on 'share notes' sends existing notes")
+
+# robustness
+B.execute('Deliver("LFGPN1", "D~1~zzzz~", "GUILD", "Evil Guy"); Deliver("LFGPN1", "D~1~zzzz~" .. string.rep("x", 50) .. "~a", "GUILD", "Evil Guy"); Deliver("LFGPN1", "garbage", "GUILD", "Evil Guy"); Deliver("LFGPN1", "D~1~zzzz~Bren Harrow~4~~~zz~~", "GUILD", "Evil Guy")')
+check(B.eval('ns.db.guild.zzzz == nil or next(ns.db.guild.zzzz.votes) == nil'), "malformed records and votes about yourself are ignored")
+B.execute('Deliver("LFGPN1", "D~1~' + accB + '~Foo Bar~4~~~zz~~", "GUILD", "Fake Me")')
+check(B.eval('ns.db.guild["%s"] == nil' % accB), "messages claiming your own account are ignored")
+B.execute('Deliver("LFGPN1", "D~1~yyyy~Foo Bar~4~~~zz~~", "WHISPER", "Some One")')
+check(B.eval('ns.db.guild.yyyy == nil'), "only GUILD messages are used")
+
+# lockdown queues
+A.execute('lockdown = true; NOW = NOW + 10; ns.SetRating("Lock Down", 4); RunTimers()')
+check(len(list(A.eval('TakeOut()').values())) == 0, "nothing sent during a chat lockdown")
+A.execute('lockdown = false; NOW = NOW + 10; ns.SetRating("Lock Downtwo", 3); RunTimers()')
+out = [m.text for m in A.eval('TakeOut()').values()]
+check(any("Lock Down~4" in t for t in out) and any("Lock Downtwo~3" in t for t in out), "queued messages go out after the lockdown")
+
+for rt, label in ((A, "A"), (B, "B")):
+    err = rt.eval('LFG_PlayerNotes_LastError')
+    check(err is None, "no addon errors on " + label + " (" + str(err) + ")")
 print("ALL TESTS PASSED")
+

@@ -21,10 +21,10 @@ local C = W.C
 local L = {}
 ns.List = L
 
-local WIDTH, HEIGHT = 760, 580
+local WIDTH, HEIGHT = 760, 604
 local LIST_WIDTH = 410
 local ROW_HEIGHT = 22
-local VISIBLE_ROWS = 20
+local VISIBLE_ROWS = 21
 
 local FILTERS = {
     { key = "all", label = "All players" },
@@ -34,6 +34,8 @@ local FILTERS = {
     { key = "r2", label = "OK", rating = 2 },
     { key = "r1", label = "Avoid", rating = 1 },
     { key = "unrated", label = "Not rated" },
+    { key = "guild", label = "Rated by guild" },
+    { key = "met", label = "Played with me" },
 }
 local SORTS = {
     { key = "last", label = "Last seen" },
@@ -59,9 +61,12 @@ end
 
 local function Matches(p)
     local filter = Option(FILTERS, filterKey)
-    if filter.rating and p.rating ~= filter.rating then return false end
-    if filter.key == "rated" and not p.rating then return false end
-    if filter.key == "unrated" and p.rating then return false end
+    local rating = ns.Effective(p)
+    if filter.rating and rating ~= filter.rating then return false end
+    if filter.key == "rated" and not rating then return false end
+    if filter.key == "unrated" and rating then return false end
+    if filter.key == "guild" and #ns.GuildVotes(p) == 0 then return false end
+    if filter.key == "met" and (p.count or 0) == 0 then return false end
     if searchText ~= "" then
         local hay = (p.name or ""):lower() .. "\n" .. (p.note or ""):lower()
         local last = ns.LastRun(p)
@@ -85,7 +90,7 @@ local function Rebuild()
         local pa, pb = a.p, b.p
         if sort == "name" then return a.key < b.key end
         if sort == "rating" then
-            local ra, rb = pa.rating or 0, pb.rating or 0
+            local ra, rb = ns.Effective(pa) or 0, ns.Effective(pb) or 0
             if ra ~= rb then return ra > rb end
         elseif sort == "count" then
             local ca, cb = pa.count or 0, pb.count or 0
@@ -95,8 +100,8 @@ local function Rebuild()
         if la ~= lb then return la > lb end
         return a.key < b.key
     end)
-    frame.footer:SetText(("%d %s · %d rated%s"):format(total, ns.Plural(total, "player"), rated,
-        (#entries ~= total) and (" · " .. #entries .. " shown") or ""))
+    frame.footer:SetText(("%d %s · %d rated%s   |cff857a6b%s|r"):format(total, ns.Plural(total, "player"), rated,
+        (#entries ~= total) and (" · " .. #entries .. " shown") or "", ns.Sync and ns.Sync:Status() or ""))
 end
 
 ---------------------------------------------------------------------------
@@ -113,7 +118,9 @@ local function UpdateRows()
         row.entry = entry
         if entry then
             local p = entry.p
-            row.icon:SetTexture(ns.Look(p).icon)
+            local look, fromGuild = ns.Look(p)
+            row.icon:SetTexture(look.icon)
+            row.icon:SetAlpha(fromGuild and 0.6 or 1)
             row.name:SetText(ns.ColoredName(p))
             row.role:SetText(p.role and ns.RoleMarkup(p.role, 14) or "")
             row.count:SetText((p.count or 0) > 0 and (p.count .. "×") or "")
@@ -278,8 +285,20 @@ local function UpdateDetail()
     for value, button in ipairs(detail.ratings) do
         button:SetSelected(p.rating == value, ns.RATINGS[value].color)
     end
-    local look = ns.Look(p)
-    detail.ratingLabel:SetText("|cff" .. look.hex .. look.label .. "|r")
+    local look, fromGuild = ns.Look(p)
+    detail.ratingLabel:SetText("|cff" .. look.hex .. look.label .. "|r" .. (fromGuild and " |cff9d9488(guild)|r" or ""))
+    local votes = ns.GuildVotes(p)
+    if #votes > 0 then
+        local names = {}
+        for i, item in ipairs(votes) do
+            if i > 3 then names[#names + 1] = "+" .. (#votes - 3); break end
+            names[#names + 1] = "|T" .. (ns.RATINGS[item.vote.r] or ns.SEEN).icon .. ":12:12|t " .. ns.Escape(item.author)
+        end
+        detail.guild.text:SetText("|cff9d9488Guild:|r " .. table.concat(names, ", "))
+    else
+        detail.guild.text:SetText("")
+    end
+    detail.share:SetChecked(ns.SharesNote(p))
     for _, button in ipairs(detail.roles) do button:SetSelected(p.role == button.value) end
     local role = p.role and ns.ROLE_BY_KEY[p.role]
     detail.roleLabel:SetText(role and role.label or "|cff857a6bnot set|r")
@@ -328,8 +347,27 @@ local function BuildDetail(parent)
     detail.info = W.Text(c, "GameFontHighlightSmall", "", C.muted)
     detail.info:SetPoint("TOPLEFT", 0, -22)
     detail.info:SetPoint("RIGHT", 0, 0)
+    -- "Guild: [icon] Bren Harrow, [icon] Mira Holt"; hover for details.
+    local guild = CreateFrame("Frame", nil, c)
+    guild:SetPoint("TOPLEFT", 0, -36)
+    guild:SetPoint("RIGHT", 0, 0)
+    guild:SetHeight(14)
+    guild:EnableMouse(true)
+    guild.text = W.Text(guild, "GameFontHighlightSmall", "", C.muted)
+    guild.text:SetPoint("LEFT", 0, 0)
+    guild.text:SetPoint("RIGHT", 0, 0)
+    guild:SetScript("OnEnter", function(self)
+        local p = ns.db.players[selectedKey]
+        if not p or #ns.GuildVotes(p) == 0 then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Guild ratings", 1, 0.82, 0)
+        ns.AddGuildLines(GameTooltip, p, "")
+        GameTooltip:Show()
+    end)
+    guild:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    detail.guild = guild
 
-    Label(c, "Rating", -46)
+    Label(c, "Rating", -58)
     detail.ratings = {}
     for value = 1, 4 do
         local look = ns.RATINGS[value]
@@ -338,14 +376,14 @@ local function BuildDetail(parent)
             if p then ns.SetRating(p.name, ns.Toggle(p.rating, self.value)) end
         end)
         b.value = value
-        b:SetPoint("TOPLEFT", (value - 1) * 32, -62)
+        b:SetPoint("TOPLEFT", (value - 1) * 32, -74)
         W.SetTooltip(b, "|cff" .. look.hex .. look.label .. "|r", "Click again to clear.")
         detail.ratings[value] = b
     end
     detail.ratingLabel = W.Text(c, "GameFontHighlight", "")
     detail.ratingLabel:SetPoint("LEFT", detail.ratings[4], "RIGHT", 10, 0)
 
-    Label(c, "Role", -98)
+    Label(c, "Role", -110)
     detail.roles = {}
     for i, role in ipairs(ns.ROLES) do
         local b = W.IconButton(c, 24, { atlas = role.atlas }, function(self)
@@ -353,16 +391,16 @@ local function BuildDetail(parent)
             if p then ns.SetRole(p.name, ns.Toggle(p.role, self.value)) end
         end)
         b.value = role.key
-        b:SetPoint("TOPLEFT", (i - 1) * 28, -114)
+        b:SetPoint("TOPLEFT", (i - 1) * 28, -126)
         W.SetTooltip(b, role.label, "Click again to clear.")
         detail.roles[i] = b
     end
     detail.roleLabel = W.Text(c, "GameFontHighlightSmall", "")
     detail.roleLabel:SetPoint("LEFT", detail.roles[3], "RIGHT", 10, 0)
 
-    Label(c, "Tags", -146)
+    Label(c, "Tags", -158)
     detail.chips = {}
-    local x, y = 0, -162
+    local x, y = 0, -174
     local maxWidth = WIDTH - LIST_WIDTH - 24 - 24
     for _, tag in ipairs(ns.TAGS) do
         local chip = W.Chip(c, tag.label, tag.good, function(self)
@@ -379,6 +417,13 @@ local function BuildDetail(parent)
 
     local noteY = y - 30
     Label(c, "Note", noteY)
+    detail.share = W.Check(c, "Share with guild", function(_, value)
+        local p = ns.db.players[selectedKey]
+        if p then ns.SetShareNote(p.name, value) end
+    end)
+    detail.share:SetPoint("TOPRIGHT", -104, noteY + 2)
+    W.SetTooltip(detail.share, "Share note with guild",
+        "Guild mates who use this addon see this note with your rating. Rating, role and tags are always shared while guild sync is on.")
     detail.note = W.EditBox(c, maxWidth, 50, true)
     detail.note:SetPoint("TOPLEFT", 0, noteY - 16)
     detail.note:SetHint("e.g. ninja-looted the Felstriker, great tank ...")
@@ -431,26 +476,60 @@ local function Refresh()
     frame.sortButton:SetText("Sort: " .. Option(SORTS, sortKey).label)
 end
 
+-- Settings entries, shared by the list's Settings button and the minimap menu.
+function ns.BuildSettingsMenu(root)
+    local function Check(menu, text, key)
+        menu:CreateCheckbox(text, function() return ns.Setting(key) == true end,
+            function() ns.SetSetting(key, not ns.Setting(key)) end)
+    end
+    local settings = root:CreateButton("Settings")
+    settings:CreateTitle(ns.TITLE .. " " .. ns.VERSION)
+    Check(settings, "Ask to rate after dungeons", "autoPrompt")
+    Check(settings, "Also ask after raids", "promptRaids")
+    Check(settings, "Don't ask when everyone is rated", "skipRated")
+    Check(settings, "Show icons in LFG - How It Should Be", "lfgBadges")
+    Check(settings, "Mark players I grouped with but did not rate", "showSeen")
+    Check(settings, "Show rating in unit tooltips", "unitTooltip")
+    if ns.Minimap then
+        settings:CreateCheckbox("Show minimap button", function() return ns.Minimap:IsShown() end,
+            function() ns.Minimap:SetShown(not ns.Minimap:IsShown()) end)
+    end
+    settings:CreateDivider()
+    settings:CreateButton("Import ForeverDungeonJournal runs", function()
+        local added = ns.Tracker:ImportJournal(true)
+        ns.Print(added and ("imported " .. added .. " group " .. ns.Plural(added, "entry", "entries") .. ".")
+            or "ForeverDungeonJournal is not loaded on this character.")
+    end)
+
+    if not ns.Sync then return end
+    local guild = root:CreateButton("Guild sync")
+    guild:CreateTitle(ns.Sync:Status())
+    Check(guild, "Share ratings with my guild", "syncEnabled")
+    Check(guild, "Share my notes too", "shareNotes")
+    Check(guild, "Show guild ratings for players I did not rate", "useGuild")
+    guild:CreateButton("Sync now", function()
+        if ns.Sync:Hello() then ns.Print("asked your guild for new ratings.")
+        else ns.Print("guild sync is off, or you are not in a guild.") end
+    end)
+    local authors = ns.Sync:Authors()
+    if #authors > 0 then
+        local members = guild:CreateButton("Guild members")
+        members:CreateTitle("Untick to ignore someone's ratings")
+        for _, author in ipairs(authors) do
+            members:CreateCheckbox(ns.Escape(author.name) .. " |cff9d9488(" .. author.count .. ")|r",
+                function() return not ns.db.guildIgnored[author.account] end,
+                function() ns.Sync:SetIgnored(author.account, not ns.db.guildIgnored[author.account]) end)
+        end
+    end
+    guild:CreateButton("Forget all guild ratings", function() ns.Sync:Forget() end)
+end
+
 local function OpenSettings(owner)
     W.Menu(owner, function(root)
         root:CreateTitle(ns.TITLE .. " " .. ns.VERSION)
-        local function Check(text, key)
-            root:CreateCheckbox(text, function() return ns.Setting(key) == true end,
-                function() ns.SetSetting(key, not ns.Setting(key)) end)
-        end
-        Check("Ask to rate after dungeons", "autoPrompt")
-        Check("Also ask after raids", "promptRaids")
-        Check("Don't ask when everyone is rated", "skipRated")
-        Check("Show icons in LFG - How It Should Be", "lfgBadges")
-        Check("Mark players I grouped with but did not rate", "showSeen")
-        Check("Show rating in unit tooltips", "unitTooltip")
+        ns.BuildSettingsMenu(root)
         root:CreateDivider()
         root:CreateButton("Rate current or last group", function() ns.Tracker:OpenManualPrompt() end)
-        root:CreateButton("Import ForeverDungeonJournal runs", function()
-            local added = ns.Tracker:ImportJournal(true)
-            ns.Print(added and ("imported " .. added .. " group " .. ns.Plural(added, "entry", "entries") .. ".")
-                or "ForeverDungeonJournal is not loaded on this character.")
-        end)
     end)
 end
 
@@ -530,7 +609,9 @@ local function Build()
     frame:SetScript("OnShow", Refresh)
     frame:SetScript("OnHide", function() if detail.note:HasFocus() then detail.note:ClearFocus() end end)
     ns.Listen(function(what)
-        if what == "player" or what == "import" or what == "settings" then Refresh() end
+        if what == "player" or what == "import" or what == "settings" or what == "guild" or what == "peers" then
+            Refresh()
+        end
     end)
 end
 

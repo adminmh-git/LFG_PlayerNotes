@@ -129,23 +129,6 @@ local function MakeRow(index)
     return row
 end
 
-local function MakeCheck(parent, text, onClick)
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(16, 16)
-    local box = CreateFrame("Frame", nil, b, "BackdropTemplate")
-    box:SetAllPoints()
-    W.Backdrop(box, C.field, C.border)
-    local check = b:CreateTexture(nil, "OVERLAY")
-    check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
-    check:SetPoint("TOPLEFT", -3, 3)
-    check:SetPoint("BOTTOMRIGHT", 3, -3)
-    b.label = W.Text(b, "GameFontHighlightSmall", text, C.muted)
-    b.label:SetPoint("LEFT", b, "RIGHT", 6, 0)
-    function b:SetChecked(on) self.checked = on and true or false; check:SetShown(self.checked) end
-    b:SetScript("OnClick", function(self) onClick(self, not self.checked) end)
-    return b
-end
-
 local function Build()
     frame = W.Window("LFGPlayerNotesPrompt", WIDTH, 200, "Rate your group")
     frame:SetPoint("CENTER", 0, 120)
@@ -160,20 +143,13 @@ local function Build()
     scroll:SetPoint("TOPRIGHT", -8, -78)
     scroll:SetPoint("BOTTOMRIGHT", -8, 48)
 
-    frame.autoCheck = MakeCheck(frame, "Ask after dungeons", function(self, value)
+    frame.autoCheck = W.Check(frame, "Ask after dungeons", function(self, value)
         ns.SetSetting("autoPrompt", value)
         self:SetChecked(value)
     end)
     frame.autoCheck:SetPoint("BOTTOMLEFT", 14, 16)
     W.SetTooltip(frame.autoCheck, "Ask after dungeons",
         "Open this window after a dungeon. /lfgnotes rate opens it any time.")
-    frame.autoCheck:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(self.tipTitle, 1, 1, 1)
-        GameTooltip:AddLine(self.tipText, C.muted[1], C.muted[2], C.muted[3], true)
-        GameTooltip:Show()
-    end)
-    frame.autoCheck:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     local done = W.Button(frame, "Done", 90, 22, function() frame:Hide() end)
     done:SetPoint("BOTTOMRIGHT", -14, 12)

@@ -15,6 +15,10 @@
 --   }
 --   key = the name in lower case ("first last"). WoW Forever names are
 --   "First Last" and unique per region, so no realm is stored.
+--   guild[accountId] = { name, seen, version, maxT, votes = { [key] = vote } }
+--     ratings guild mates shared (Sync.lua); vote = { r, ro, tg, n, t, name }
+--   tombstones[key] = { t, name }   own opinions you deleted (so the guild
+--     forgets them too)
 
 local ADDON_NAME, ns = ...
 LFG_PlayerNotes = ns  -- public table (debugging, other addons)
@@ -74,6 +78,9 @@ ns.DEFAULTS = {
     showSeen = true,      -- grey dot in LFG lists for players you grouped with but did not rate
     unitTooltip = true,   -- rating line in unit tooltips
     lfgBadges = true,     -- icons in "LFG - How It Should Be"
+    syncEnabled = true,   -- share ratings with guild mates who use the addon
+    shareNotes = false,   -- share notes too (each player can override this)
+    useGuild = true,      -- show guild ratings for players you did not rate
 }
 
 ---------------------------------------------------------------------------
@@ -246,7 +253,21 @@ function ns.InitDB()
     end
     if type(db.myChars) ~= "table" then db.myChars = {} end
     if type(db.imported) ~= "table" then db.imported = {} end
+    if type(db.guild) ~= "table" then db.guild = {} end
+    if type(db.guildIgnored) ~= "table" then db.guildIgnored = {} end
+    if type(db.tombstones) ~= "table" then db.tombstones = {} end
+    if type(db.minimap) ~= "table" then db.minimap = {} end
     db.installedAt = db.installedAt or time()
+    if type(db.accountId) ~= "string" or #db.accountId < 6 then
+        -- Random id for this WoW account: guild mates see all your characters'
+        -- ratings as one voice.
+        local chars, id = "0123456789abcdefghijklmnopqrstuvwxyz", {}
+        for i = 1, 8 do
+            local n = math.random(1, #chars)
+            id[i] = chars:sub(n, n)
+        end
+        db.accountId = table.concat(id)
+    end
     ns.db = db
     return db
 end
@@ -339,6 +360,7 @@ end
 local function Rated(p)
     p.ratedAt = time()
     p.ratedBy = ns.me
+    ns.db.tombstones[p.name:lower()] = nil
 end
 
 function ns.SetRating(name, rating)
@@ -348,6 +370,7 @@ function ns.SetRating(name, rating)
     p.rating = rating
     Rated(p)
     ns.Fire("player", key)
+    ns.Fire("opinion", key)
 end
 
 function ns.SetRole(name, role)
@@ -358,6 +381,7 @@ function ns.SetRole(name, role)
     p.roleSet = role ~= nil or nil
     Rated(p)
     ns.Fire("player", key)
+    ns.Fire("opinion", key)
 end
 
 function ns.SetTag(name, tag, on)
@@ -366,6 +390,7 @@ function ns.SetTag(name, tag, on)
     p.tags[tag] = on and true or nil
     Rated(p)
     ns.Fire("player", key)
+    ns.Fire("opinion", key)
 end
 
 function ns.SetNote(name, text)
@@ -377,14 +402,32 @@ function ns.SetNote(name, text)
     p.note = note
     Rated(p)
     ns.Fire("player", key)
+    ns.Fire("opinion", key)
+end
+
+-- Per-player override of the "share notes" setting (nil = use the setting).
+function ns.SetShareNote(name, value)
+    local p, key = ns.Ensure(name)
+    if not p then return end
+    p.shareNote = value
+    Rated(p)
+    ns.Fire("player", key)
+    ns.Fire("opinion", key)
+end
+
+function ns.SharesNote(p)
+    if p.shareNote ~= nil then return p.shareNote == true end
+    return ns.Setting("shareNotes") == true
 end
 
 function ns.Delete(name)
     local p = ns.Get(name)
     if not p then return end
     local key = p.name:lower()
+    if p.ratedAt then ns.db.tombstones[key] = { t = time(), name = p.name } end
     ns.db.players[key] = nil
     ns.Fire("player", key)
+    ns.Fire("opinion", key)
 end
 
 function ns.HasOpinion(p)
@@ -395,9 +438,62 @@ end
 -- Display helpers
 ---------------------------------------------------------------------------
 
+---------------------------------------------------------------------------
+-- Guild votes (filled by Sync.lua)
+---------------------------------------------------------------------------
+
+-- Votes guild mates shared for one player, newest first:
+-- { { account, author, vote }, ... }. Ignored guild mates are left out.
+function ns.GuildVotes(p)
+    local list = {}
+    local db = ns.db
+    if not p or not db then return list end
+    local key = p.name:lower()
+    for account, info in pairs(db.guild) do
+        local vote = type(info) == "table" and type(info.votes) == "table" and info.votes[key]
+        if vote and not db.guildIgnored[account] then
+            list[#list + 1] = { account = account, author = info.name or "?", vote = vote }
+        end
+    end
+    table.sort(list, function(a, b) return (a.vote.t or 0) > (b.vote.t or 0) end)
+    return list
+end
+
+-- The guild's verdict: Avoid as soon as one guild mate says so, else the
+-- rounded average. nil without guild ratings.
+function ns.GuildRating(p)
+    local sum, count = 0, 0
+    for _, item in ipairs(ns.GuildVotes(p)) do
+        local r = item.vote.r
+        if r == 1 then return 1, true end
+        if ns.RATINGS[r] then sum, count = sum + r, count + 1 end
+    end
+    if count == 0 then return nil end
+    return math.floor(sum / count + 0.5)
+end
+
+-- The rating to show: yours, else the guild's (setting). Second value is
+-- true when it comes from the guild.
+function ns.Effective(p)
+    if not p then return nil end
+    if p.rating then return p.rating, false end
+    if ns.Setting("useGuild") then
+        local r = ns.GuildRating(p)
+        if r then return r, true end
+    end
+    return nil
+end
+
+-- Anything worth showing: own opinion or (setting) a guild vote.
+function ns.IsKnown(p)
+    if ns.HasOpinion(p) then return true end
+    return p ~= nil and ns.Setting("useGuild") and #ns.GuildVotes(p) > 0
+end
+
 -- The rating's look, or the grey "seen" look for unrated players.
 function ns.Look(p)
-    return (p and ns.RATINGS[p.rating]) or ns.SEEN
+    local rating, fromGuild = ns.Effective(p)
+    return ns.RATINGS[rating] or ns.SEEN, fromGuild
 end
 
 function ns.IconMarkup(p, size)
@@ -416,8 +512,8 @@ end
 -- "Great · Tank · 3× together"
 function ns.Summary(p, withCount)
     local parts = {}
-    local look = ns.Look(p)
-    parts[#parts + 1] = "|cff" .. look.hex .. look.label .. "|r"
+    local look, fromGuild = ns.Look(p)
+    parts[#parts + 1] = "|cff" .. look.hex .. look.label .. "|r" .. (fromGuild and " |cff9d9488(guild)|r" or "")
     local role = p.role and ns.ROLE_BY_KEY[p.role]
     if role then parts[#parts + 1] = role.label end
     if withCount ~= false and (p.count or 0) > 0 then
@@ -467,6 +563,30 @@ function ns.AddTooltipLines(tooltip, p, withName)
     if p.note then tooltip:AddLine("   \"" .. ns.Escape(p.note) .. "\"", 0.94, 0.89, 0.80, true) end
     local last = ns.LastText(p)
     if last then tooltip:AddLine("   " .. last, 0.62, 0.58, 0.52) end
+    ns.AddGuildLines(tooltip, p, "   ")
+end
+
+-- "Guild: [icon] Bren Harrow (Tank) "great healer"" per guild vote.
+function ns.AddGuildLines(tooltip, p, indent)
+    indent = indent or ""
+    local votes = ns.GuildVotes(p)
+    for i, item in ipairs(votes) do
+        if i > 4 then
+            tooltip:AddLine(indent .. "|cff9d9488+" .. (#votes - 4) .. " more guild ratings|r", 1, 1, 1)
+            break
+        end
+        local vote = item.vote
+        local look = ns.RATINGS[vote.r] or ns.SEEN
+        local extra = {}
+        if vote.ro and ns.ROLE_BY_KEY[vote.ro] then extra[#extra + 1] = ns.ROLE_BY_KEY[vote.ro].label end
+        for _, tag in ipairs(ns.TAGS) do
+            if vote.tg and vote.tg[tag.key] then extra[#extra + 1] = tag.label end
+        end
+        local text = indent .. "|cff9d9488Guild:|r |T" .. look.icon .. ":12:12|t " .. ns.Escape(item.author)
+            .. (#extra > 0 and (" |cffb8ad9c(" .. table.concat(extra, ", ") .. ")|r") or "")
+        tooltip:AddLine(text, 1, 1, 1, true)
+        if vote.n then tooltip:AddLine(indent .. "   \"" .. ns.Escape(vote.n) .. "\"", 0.80, 0.76, 0.69, true) end
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -512,6 +632,8 @@ local function Help()
     print("  /lfgnotes rate - rate your current or last group")
     print("  /lfgnotes <name> - open a player (\"First Last\")")
     print("  /lfgnotes import - read this character's ForeverDungeonJournal runs again")
+    print("  /lfgnotes sync - ask your guild for new ratings now")
+    print("  /lfgnotes minimap - show or hide the minimap button")
 end
 
 SLASH_LFGPLAYERNOTES1 = "/lfgnotes"
@@ -528,6 +650,14 @@ SlashCmdList.LFGPLAYERNOTES = function(message)
             local added = ns.Tracker:ImportJournal(true)
             ns.Print(added and ("imported " .. added .. " " .. ns.Plural(added, "group entry", "group entries")
                 .. " from ForeverDungeonJournal.") or "ForeverDungeonJournal is not loaded on this character.")
+        end
+    elseif command == "minimap" then
+        if ns.Minimap then ns.Minimap:SetShown(not ns.Minimap:IsShown()) end
+    elseif command == "sync" then
+        if ns.Sync and ns.Sync:Hello() then
+            ns.Print("asked your guild for new ratings. " .. ns.Sync:Status())
+        else
+            ns.Print("guild sync is off, or you are not in a guild.")
         end
     elseif command == "help" or command == "?" then
         Help()

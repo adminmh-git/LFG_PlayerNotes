@@ -178,6 +178,27 @@ function W.EditBox(parent, width, height, multiLine)
     return box
 end
 
+-- Small check box with a label on its right. onClick(self, newValue).
+function W.Check(parent, text, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(16, 16)
+    local box = CreateFrame("Frame", nil, b, "BackdropTemplate")
+    box:SetAllPoints()
+    W.Backdrop(box, C.field, C.border)
+    local check = b:CreateTexture(nil, "OVERLAY")
+    check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    check:SetPoint("TOPLEFT", -3, 3)
+    check:SetPoint("BOTTOMRIGHT", 3, -3)
+    b.label = W.Text(b, "GameFontHighlightSmall", text, C.muted)
+    b.label:SetPoint("LEFT", b, "RIGHT", 6, 0)
+    function b:SetChecked(on) self.checked = on and true or false; check:SetShown(self.checked) end
+    b:SetScript("OnClick", function(self) onClick(self, not self.checked) end)
+    b:SetScript("OnEnter", ShowTip)
+    b:SetScript("OnLeave", HideTip)
+    b:SetChecked(false)
+    return b
+end
+
 -- Movable dark window with a title and a close button; closes with Escape.
 function W.Window(name, width, height, title)
     local f = CreateFrame("Frame", name, UIParent, "BackdropTemplate")

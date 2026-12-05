@@ -18,11 +18,12 @@ local function OnUnitTooltip(tooltip)
     unit = Plain(unit, "string")
     if not unit or not Plain(UnitIsPlayer(unit), "boolean") or Plain(UnitIsUnit(unit, "player"), "boolean") then return end
     local p = ns.Get(ns.UnitFullName(unit))
-    if not p then return end
+    if not p or not (ns.IsKnown(p) or (p.count or 0) > 0) then return end
     tooltip:AddLine(ns.IconMarkup(p, 14) .. " " .. ns.Summary(p, true), 1, 1, 1)
     local tags = ns.TagText(p)
     if tags then tooltip:AddLine(tags, 1, 1, 1, true) end
     if p.note then tooltip:AddLine("\"" .. ns.Escape(p.note) .. "\"", 0.94, 0.89, 0.80, true) end
+    ns.AddGuildLines(tooltip, p, "")
 end
 
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
