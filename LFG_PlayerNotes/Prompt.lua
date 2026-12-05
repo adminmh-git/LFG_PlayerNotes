@@ -32,6 +32,8 @@ local function UpdateRow(row)
     if not member then row:Hide(); return end
     local p = ns.db.players[member.key]
     row.name:SetText("|c" .. ns.ClassHex((p and p.class) or member.class) .. ns.Escape(member.name) .. "|r")
+    local gear = ns.GearInfo(member.name)
+    row.gear:SetText(gear and ("GS " .. ns.GearShort(gear, true)) or "|cff6f675cGS not seen yet|r")
     for _, button in ipairs(row.roles) do
         button:SetSelected(p ~= nil and p.role == button.value)
     end
@@ -84,8 +86,11 @@ local function MakeRow(index)
     stripe:SetAllPoints()
     stripe:SetColorTexture(1, 0.85, 0.6, index % 2 == 0 and 0.035 or 0)
     row.name = W.Text(row, "GameFontHighlight", "")
-    row.name:SetPoint("LEFT", 6, 0)
+    row.name:SetPoint("TOPLEFT", 6, -2)
     row.name:SetWidth(NAME_WIDTH)
+    row.gear = W.Text(row, "GameFontHighlightSmall", "", C.muted)
+    row.gear:SetPoint("BOTTOMLEFT", 6, 2)
+    row.gear:SetWidth(NAME_WIDTH)
 
     row.roles = {}
     local x = NAME_WIDTH + 12
@@ -156,13 +161,16 @@ local function Build()
     local list = W.Button(frame, "Player list", 90, 22, function() if ns.List then ns.List:Open() end end)
     list:SetPoint("RIGHT", done, "LEFT", -6, 0)
 
-    ns.Listen(function(what) if what == "player" or what == "settings" then Refresh() end end)
+    ns.Listen(function(what)
+        if what == "player" or what == "settings" or what == "gear" or what == "guild" then Refresh() end
+    end)
 end
 
 function P:Open(newGroup)
     if not newGroup or not newGroup.members or #newGroup.members == 0 then return end
     if not frame then Build() end
     group, offset = newGroup, 0
+    frame.title:SetText(group.current and "Your group" or "Rate your group")
     local parts = {}
     if group.title then parts[#parts + 1] = ns.Escape(group.title) end
     if group.minutes and group.minutes > 0 then parts[#parts + 1] = group.minutes .. " min" end

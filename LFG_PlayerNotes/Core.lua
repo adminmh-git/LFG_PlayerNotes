@@ -81,6 +81,10 @@ ns.DEFAULTS = {
     syncEnabled = true,   -- share ratings with guild mates who use the addon
     shareNotes = false,   -- share notes too (each player can override this)
     useGuild = true,      -- show guild ratings for players you did not rate
+    gearInspect = true,   -- check the gear of group members in range (gear score)
+    gearMouseover = true, -- ... and of players you mouse over or target
+    gearShow = true,      -- show the last known gear score in LFG lists and tooltips
+    gearShare = true,     -- share gear scores you saw with the guild
 }
 
 ---------------------------------------------------------------------------
@@ -257,6 +261,7 @@ function ns.InitDB()
     if type(db.guildIgnored) ~= "table" then db.guildIgnored = {} end
     if type(db.tombstones) ~= "table" then db.tombstones = {} end
     if type(db.minimap) ~= "table" then db.minimap = {} end
+    if type(db.gear) ~= "table" then db.gear = {} end
     db.installedAt = db.installedAt or time()
     if type(db.accountId) ~= "string" or #db.accountId < 6 then
         -- Random id for this WoW account: guild mates see all your characters'
@@ -563,6 +568,10 @@ function ns.AddTooltipLines(tooltip, p, withName)
     if p.note then tooltip:AddLine("   \"" .. ns.Escape(p.note) .. "\"", 0.94, 0.89, 0.80, true) end
     local last = ns.LastText(p)
     if last then tooltip:AddLine("   " .. last, 0.62, 0.58, 0.52) end
+    if ns.Setting("gearShow") and ns.GearLine then
+        local gear = ns.GearLine(ns.GearInfo(p))
+        if gear then tooltip:AddLine("   " .. gear, 0.86, 0.82, 0.74) end
+    end
     ns.AddGuildLines(tooltip, p, "   ")
 end
 

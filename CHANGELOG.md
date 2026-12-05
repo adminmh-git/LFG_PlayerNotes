@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0
+
+- Gear score: the last gear score seen for every player, with the date. Group members are
+  checked automatically when they are in inspect range, and so are players you mouse over or
+  target (setting). Inspections by other add-ons are picked up too.
+- LFG - How It Should Be: the gear score and its age after the name (`1850 3d`), and the full
+  line in the tooltips, details panel and invite popup.
+- Same numbers as GearScore Forever and TacoTip (GearScoreLite formula plus GearScore
+  Forever's table for epics below item level 100; checked against it on 3000 random gear sets).
+- Guild sync shares gear scores too. The newest value wins and names who saw it. Works next to
+  0.2.0 clients, which simply do not get gear scores.
+- "Your group" window (`/lfgnotes rate`, minimap menu): gear scores of the current group.
+- Player list: gear score in the detail panel, sort by gear score.
+- New settings: check group members, check mouseover / target, show gear score, share gear
+  scores.
+- Needs a full game restart after updating (new file).
+
 ## 0.2.0
 
 - Guild sync: guild mates who use the add-on share ratings, roles and tags automatically.

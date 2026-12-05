@@ -42,6 +42,7 @@ local SORTS = {
     { key = "name", label = "Name" },
     { key = "rating", label = "Rating" },
     { key = "count", label = "Times together" },
+    { key = "gear", label = "Gear score" },
 }
 
 local frame, rows, scroll, detail
@@ -95,6 +96,10 @@ local function Rebuild()
         elseif sort == "count" then
             local ca, cb = pa.count or 0, pb.count or 0
             if ca ~= cb then return ca > cb end
+        elseif sort == "gear" then
+            local ga, gb = ns.GearInfo(pa), ns.GearInfo(pb)
+            ga, gb = ga and ga.gs or 0, gb and gb.gs or 0
+            if ga ~= gb then return ga > gb end
         end
         local la, lb = pa.last or 0, pb.last or 0
         if la ~= lb then return la > lb end
@@ -281,6 +286,11 @@ local function UpdateDetail()
     if p.level then info[#info + 1] = "Level " .. p.level end
     info[#info + 1] = (p.count or 0) .. "× together"
     if p.first then info[#info + 1] = "since " .. ns.DateText(p.first) end
+    local gear = ns.GearInfo(p)
+    if gear then
+        info[#info + 1] = "GS " .. ns.GearShort(gear, false) .. " |cff8f8578(" .. ns.DateText(gear.t)
+            .. (gear.source and (", " .. ns.Escape(gear.source)) or "") .. ")|r"
+    end
     detail.info:SetText(table.concat(info, " · "))
     for value, button in ipairs(detail.ratings) do
         button:SetSelected(p.rating == value, ns.RATINGS[value].color)
@@ -490,6 +500,11 @@ function ns.BuildSettingsMenu(root)
     Check(settings, "Show icons in LFG - How It Should Be", "lfgBadges")
     Check(settings, "Mark players I grouped with but did not rate", "showSeen")
     Check(settings, "Show rating in unit tooltips", "unitTooltip")
+    settings:CreateDivider()
+    settings:CreateTitle("Gear score")
+    Check(settings, "Check gear of group members in range", "gearInspect")
+    Check(settings, "Also check players I mouse over or target", "gearMouseover")
+    Check(settings, "Show last known gear score (with date)", "gearShow")
     if ns.Minimap then
         settings:CreateCheckbox("Show minimap button", function() return ns.Minimap:IsShown() end,
             function() ns.Minimap:SetShown(not ns.Minimap:IsShown()) end)
@@ -506,7 +521,8 @@ function ns.BuildSettingsMenu(root)
     guild:CreateTitle(ns.Sync:Status())
     Check(guild, "Share ratings with my guild", "syncEnabled")
     Check(guild, "Share my notes too", "shareNotes")
-    Check(guild, "Show guild ratings for players I did not rate", "useGuild")
+    Check(guild, "Share gear scores I saw", "gearShare")
+    Check(guild, "Show guild ratings and gear scores", "useGuild")
     guild:CreateButton("Sync now", function()
         if ns.Sync:Hello() then ns.Print("asked your guild for new ratings.")
         else ns.Print("guild sync is off, or you are not in a guild.") end
@@ -529,7 +545,7 @@ local function OpenSettings(owner)
         root:CreateTitle(ns.TITLE .. " " .. ns.VERSION)
         ns.BuildSettingsMenu(root)
         root:CreateDivider()
-        root:CreateButton("Rate current or last group", function() ns.Tracker:OpenManualPrompt() end)
+        root:CreateButton("Check / rate current group", function() ns.Tracker:OpenManualPrompt() end)
     end)
 end
 
@@ -572,9 +588,9 @@ local function Build()
     W.SetTooltip(add, "Add a player", "Type a name to rate someone you did not group with.")
     local settings = W.Button(frame, "Settings", 80, 22, function(self) OpenSettings(self) end)
     settings:SetPoint("TOPRIGHT", -12, -42)
-    local rate = W.Button(frame, "Rate group", 86, 22, function() ns.Tracker:OpenManualPrompt() end)
+    local rate = W.Button(frame, "Your group", 86, 22, function() ns.Tracker:OpenManualPrompt() end)
     rate:SetPoint("RIGHT", settings, "LEFT", -6, 0)
-    W.SetTooltip(rate, "Rate group", "Rate your current group, or the last one.")
+    W.SetTooltip(rate, "Your group", "Gear scores and ratings of your current group (or the last one).")
 
     local list = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     list:SetPoint("TOPLEFT", 12, -72)
@@ -609,7 +625,8 @@ local function Build()
     frame:SetScript("OnShow", Refresh)
     frame:SetScript("OnHide", function() if detail.note:HasFocus() then detail.note:ClearFocus() end end)
     ns.Listen(function(what)
-        if what == "player" or what == "import" or what == "settings" or what == "guild" or what == "peers" then
+        if what == "player" or what == "import" or what == "settings" or what == "guild" or what == "peers"
+            or what == "gear" then
             Refresh()
         end
     end)

@@ -248,6 +248,37 @@ function UnitClass(u) local x = units[u]; if x then return x[3], x[3] end; if u 
 function UnitLevel(u) local x = units[u]; return x and x[4] or 60 end
 function UnitGroupRolesAssigned(u) local x = units[u]; return x and x[5] or "NONE" end
 function IsInGroup() return grouped end
+CLOCK = 1000
+function GetTime() return CLOCK end
+function UnitGUID(u)
+  if u == "player" then return "Player-me" end
+  local x = units[u]; if x then return "Player-" .. x[1] .. x[2] end
+end
+inspectRange = {}      -- unit -> true when in inspect range
+inspectCalls, cleared = {}, 0
+function CanInspect(u) return UnitExists(u) end
+function CheckInteractDistance(u, i) return inspectRange[u] == true end
+function NotifyInspect(u) table.insert(inspectCalls, u) end
+function ClearInspectPlayer() cleared = cleared + 1 end
+ITEMS = {}             -- link -> { quality, level, equipLoc }
+unitGear = {}          -- unit -> { [slot] = link }
+function GetInventoryItemLink(u, slot) local g = unitGear[u]; return g and g[slot] end
+function GetInventoryItemID(u, slot) local g = unitGear[u]; return g and g[slot] and 1 or nil end
+function GetItemInfo(link) local i = ITEMS[link]; if i then return link, link, i[1], i[2], 1, "", "", 1, i[3] end end
+C_Item = { GetItemInfo = GetItemInfo, RequestLoadItemDataByID = function() end }
+-- Gives a unit a full set: every slot the same quality and item level.
+function GiveGear(u, quality, level)
+  local locs = { [1] = "INVTYPE_HEAD", [2] = "INVTYPE_NECK", [3] = "INVTYPE_SHOULDER", [5] = "INVTYPE_CHEST",
+    [6] = "INVTYPE_WAIST", [7] = "INVTYPE_LEGS", [8] = "INVTYPE_FEET", [9] = "INVTYPE_WRIST", [10] = "INVTYPE_HAND",
+    [11] = "INVTYPE_FINGER", [12] = "INVTYPE_FINGER", [13] = "INVTYPE_TRINKET", [14] = "INVTYPE_TRINKET",
+    [15] = "INVTYPE_CLOAK", [16] = "INVTYPE_2HWEAPON", [18] = "INVTYPE_RANGED" }
+  unitGear[u] = {}
+  for slot, loc in pairs(locs) do
+    local link = "item:" .. u .. ":" .. slot .. ":" .. level
+    ITEMS[link] = { quality, level, loc }
+    unitGear[u][slot] = link
+  end
+end
 function IsInRaid() return raid end
 function GetNumGroupMembers() local n = 1; for _ in pairs(units) do n = n + 1 end; return grouped and n or 0 end
 function GetNumSubgroupMembers() local n = 0; for _ in pairs(units) do n = n + 1 end; return grouped and n or 0 end
@@ -548,7 +579,7 @@ check(lua.eval('LFGPlayerNotesList:IsShown()'), "left-click opens the list")
 run('obj.OnClick(nil, "LeftButton")')
 check(lua.eval('not LFGPlayerNotesList:IsShown()'), "left-click again closes it")
 run('obj.OnClick(nil, "RightButton")')
-check(lua.eval('FindItem(LastMenu, "Rate current") ~= nil and FindItem(LastMenu, "Guild sync") ~= nil and FindItem(LastMenu, "^Settings") ~= nil'), "right-click menu: rate, guild sync, settings")
+check(lua.eval('FindItem(LastMenu, "rate current") ~= nil and FindItem(LastMenu, "Guild sync") ~= nil and FindItem(LastMenu, "^Settings") ~= nil'), "right-click menu: check/rate group, guild sync, settings")
 run('tt = { lines = {}, AddLine = function(self, t) table.insert(self.lines, t) end }; obj.OnTooltipShow(tt)')
 check(lua.eval('TooltipText(tt):find("players") and TooltipText(tt):find("Guild")'), "tooltip shows counts and guild status")
 run('FindItem(LastMenu, "Hide minimap").fn()')
@@ -672,8 +703,137 @@ A.execute('lockdown = false; NOW = NOW + 10; ns.SetRating("Lock Downtwo", 3); Ru
 out = [m.text for m in A.eval('TakeOut()').values()]
 check(any("Lock Down~4" in t for t in out) and any("Lock Downtwo~3" in t for t in out), "queued messages go out after the lockdown")
 
+# ---------------------------------------------------------------- 12. gear score
+print("12. gear score")
+for rt in (A, B):
+    rt.execute('RunTimers(); TakeOut()')
+# formula: epic ilvl 66 chest (Forever epic table), rare ilvl 60 chest, green ilvl 50 feet
+A.execute('ITEMS["e66"] = { 4, 66, "INVTYPE_CHEST" }; ITEMS["r60"] = { 3, 60, "INVTYPE_CHEST" }; ITEMS["g50"] = { 2, 50, "INVTYPE_FEET" }')
+check(A.eval('(ns.GearScore.ItemScore("e66"))') == 75, "epic ilvl 66 chest = 75")
+check(A.eval('(ns.GearScore.ItemScore("r60"))') == 61, "rare ilvl 60 chest = 61")
+check(A.eval('(ns.GearScore.ItemScore("g50"))') == 29, "green ilvl 50 feet = 29")
+check(A.eval('ns.GearScore.ItemScore("missing")') is None, "uncached item gives nil")
+
+# group member comes into range -> inspected automatically
+A.execute('''
+grouped = true
+units.party1 = { "Tor", "Grimm", "WARRIOR", 60, "TANK" }
+units.party2 = { "Sela", "Moon", "PRIEST", 60, "HEALER" }
+GiveGear("party1", 4, 70); GiveGear("party2", 3, 62)
+FireEvent("GROUP_ROSTER_UPDATE")
+''')
+check(len(list(A.eval('inspectCalls').values())) == 0, "out of range: no inspect")
+A.execute('inspectRange.party1 = true; inspectRange.party2 = true; CLOCK = CLOCK + 5; ns.GearScore:CheckGroup()')
+calls = list(A.eval('inspectCalls').values())
+check(calls == ["party1"], "first member in range is inspected")
+A.execute('ns.GearScore:CheckGroup()')
+check(len(list(A.eval('inspectCalls').values())) == 1, "throttle: no second request at once")
+A.execute('FireEvent("INSPECT_READY", "Player-TorGrimm")')
+g = A.eval('ns.db.gear["tor grimm"]')
+check(g is not None and g.gs > 0 and g.il == 70 and g.t == A.eval('NOW'), "gear score recorded with the date")
+check(A.eval('cleared') == 1, "own inspection is cleared afterwards")
+expected = A.eval('ns.GearScore.UnitScore("party1")')
+check(g.gs == expected[0], "stored score = unit score (" + str(g.gs) + ")")
+A.execute('CLOCK = CLOCK + 2; ns.GearScore:CheckGroup()')
+check(list(A.eval('inspectCalls').values())[-1] == "party2", "next member after the throttle")
+A.execute('FireEvent("INSPECT_READY", "Player-SelaMoon"); CLOCK = CLOCK + 2; ns.GearScore:CheckGroup()')
+check(len(list(A.eval('inspectCalls').values())) == 2, "fresh values are not inspected again")
+A.execute('combat = true; CLOCK = CLOCK + 5; NOW = NOW + 3600; ns.GearScore:CheckGroup(); combat = false')
+check(len(list(A.eval('inspectCalls').values())) == 2, "never inspects in combat")
+
+# someone else's inspection (tooltip addon) is picked up, item data loading late
+A.execute('''
+units.mouse = nil
+inspectCalls = {}
+local before = cleared
+UnitGUID_orig = UnitGUID
+function UnitTokenFromGUID(guid) if guid == "Player-StrangerOne" then return "target" end end
+units.target = { "Stranger", "One", "MAGE", 58, "NONE" }
+GiveGear("target", 4, 64)
+local link = unitGear.target[1]; local saved = ITEMS[link]; ITEMS[link] = nil
+FireEvent("INSPECT_READY", "Player-StrangerOne")
+ITEMS[link] = saved
+RunTimers()
+clearedAfterForeign = cleared - before
+''')
+check(A.eval('ns.db.gear["stranger one"] ~= nil and ns.db.gear["stranger one"].il == 64'), "foreign inspection recorded after item data loaded")
+check(A.eval('clearedAfterForeign') == 0, "foreign inspection is not cleared")
+check(A.eval('ns.db.players["stranger one"] == nil'), "gear alone does not add players to the list")
+
+# LFG row shows the gear score with its age
+A.execute('''
+grow = LFGEnhanced.MakeRow(false)
+LFGEnhanced.SetListing(grow, { name = "Stranger One", isGroup = false, leader = { name = "Stranger One" }, members = { { name = "Stranger One", isLeader = true } } }, false)
+''')
+check(A.eval('grow.lfgPlayerNotes:IsShown() and grow.lfgPlayerNotes.gs.shown and grow.lfgPlayerNotes.gs.text:find("today")'), "LFG row: gear score with 'today'")
+check(A.eval('not grow.lfgPlayerNotes.icon.shown'), "no rating icon for a player you never rated")
+A.execute('NOW = NOW + 86400 * 3; ns.LFG.Refresh()')
+check(A.eval('grow.lfgPlayerNotes.gs.text:find("3d")'), "age shows as 3d three days later")
+A.execute('grow.lfgPlayerNotes.scripts.OnEnter(grow.lfgPlayerNotes)')
+check(A.eval('TooltipText(GameTooltip):find("GS") and TooltipText(GameTooltip):find("iLvl 64") and TooltipText(GameTooltip):find("seen")'), "row tooltip: GS, iLvl and the date")
+A.execute('details = LFGEnhanced.CreateListingDetails(nil, { memberDetails = LFGEnhanced.MemberDetailsCaptured })')
+check(A.eval('details.options.memberDetails({ name = "Tor Grimm" }, 60):find("3d")'), "details roster: gear score with age")
+A.execute('ns.SetSetting("gearShow", false); ns.LFG.Refresh()')
+check(A.eval('not grow.lfgPlayerNotes:IsShown()'), "gear display can be switched off")
+A.execute('ns.SetSetting("gearShow", true)')
+A.execute('GameTooltip:SetOwner(nil); GameTooltip.unit = "target"; postCalls[2](GameTooltip)')
+check(A.eval('TooltipText(GameTooltip):find("GS")'), "unit tooltip shows the stored gear score")
+
+# group check window
+A.execute('SlashCmdList.LFGPLAYERNOTES("rate")')
+check(A.eval('LFGPlayerNotesPrompt:IsShown() and LFGPlayerNotesPrompt.title:GetText() == "Your group"'), "manual window is titled 'Your group'")
+A.execute('''
+gearRow = nil
+for _, child in ipairs({ LFGPlayerNotesPrompt:GetChildren() }) do
+  if child.member and child.member.key == "tor grimm" then gearRow = child end
+end
+''')
+check(A.eval('gearRow and gearRow.gear:GetText():find("GS")'), "group window shows each member's gear score")
+
+# ---------------------------------------------------------------- 13. gear score guild sync
+print("13. gear score guild sync")
+for rt in (A, B):
+    rt.execute('RunTimers()')
+pump()
+accA = A.eval('ns.db.accountId')
+check(B.eval('ns.db.guild["%s"].gear and ns.db.guild["%s"].gear["stranger one"] ~= nil' % (accA, accA)), "B got A's gear score")
+info = B.eval('ns.GearInfo("Stranger One")')
+check(info is not None and info.source == "Aldric Stone" and info.il == 64, "B sees it with the source")
+B.execute('''
+brow2 = LFGEnhanced.MakeRow(false)
+LFGEnhanced.SetListing(brow2, { name = "Stranger One", leader = { name = "Stranger One" }, members = { { name = "Stranger One", isLeader = true } } }, false)
+''')
+check(B.eval('brow2.lfgPlayerNotes.gs.shown'), "B's LFG row shows the guild's gear score")
+# B sees the player later itself: own newer value wins
+B.execute('''
+NOW = NOW + 86400 * 10
+units.target = { "Stranger", "One", "MAGE", 60, "NONE" }
+GiveGear("target", 4, 72)
+function UnitTokenFromGUID(guid) if guid == "Player-StrangerOne" then return "target" end end
+FireEvent("INSPECT_READY", "Player-StrangerOne")
+''')
+check(B.eval('ns.GearInfo("Stranger One").il == 72 and ns.GearInfo("Stranger One").source == nil'), "own newer observation wins")
+A.execute('NOW = %d' % B.eval('NOW'))  # both clients' clocks agree (future values are rejected)
+pump()
+check(A.eval('ns.GearInfo("Stranger One").il == 72'), "and goes back to A")
+# a 0.2.0 client (no gear field in Q) gets no gear records
+A.execute('TakeOut()')
+A.globals().Deliver("LFGPN1", "Q~1~old020~0.2.0~", "GUILD", "Old Client")
+sent = [m.text for m in A.eval('TakeOut()').values()]
+check(not any(t.startswith("G~") for t in sent), "0.2.0 clients get no gear messages")
+# switching gear sharing off
+A.execute('ns.SetSetting("gearShare", false); NOW = NOW + 5; units.target = { "Other", "Guy", "ROGUE", 60, "NONE" }; GiveGear("target", 3, 60)')
+A.execute('function UnitTokenFromGUID(guid) if guid == "Player-OtherGuy" then return "target" end end; FireEvent("INSPECT_READY", "Player-OtherGuy")')
+pump()
+check(B.eval('ns.db.guild["%s"].gear["other guy"] == nil' % accA), "gear sharing off: nothing sent")
+A.execute('ns.SetSetting("gearShare", true)')
+# bad gear records
+B.execute('Deliver("LFGPN1", "G~1~qqqq~Bad Guy~abc~1~zz~~1^Neg Guy~-5~1~zz~~1^Future Guy~100~1~zzzzzzzz~~1", "GUILD", "Evil Guy")')
+check(B.eval('ns.db.guild.qqqq == nil or ns.db.guild.qqqq.gear == nil or next(ns.db.guild.qqqq.gear) == nil'), "malformed gear records are ignored")
+
 for rt, label in ((A, "A"), (B, "B")):
     err = rt.eval('LFG_PlayerNotes_LastError')
     check(err is None, "no addon errors on " + label + " (" + str(err) + ")")
 print("ALL TESTS PASSED")
+
 

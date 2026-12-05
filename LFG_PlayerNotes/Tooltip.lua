@@ -17,13 +17,19 @@ local function OnUnitTooltip(tooltip)
     local _, unit = tooltip:GetUnit()
     unit = Plain(unit, "string")
     if not unit or not Plain(UnitIsPlayer(unit), "boolean") or Plain(UnitIsUnit(unit, "player"), "boolean") then return end
-    local p = ns.Get(ns.UnitFullName(unit))
-    if not p or not (ns.IsKnown(p) or (p.count or 0) > 0) then return end
-    tooltip:AddLine(ns.IconMarkup(p, 14) .. " " .. ns.Summary(p, true), 1, 1, 1)
-    local tags = ns.TagText(p)
-    if tags then tooltip:AddLine(tags, 1, 1, 1, true) end
-    if p.note then tooltip:AddLine("\"" .. ns.Escape(p.note) .. "\"", 0.94, 0.89, 0.80, true) end
-    ns.AddGuildLines(tooltip, p, "")
+    local name = ns.UnitFullName(unit)
+    local p = ns.Get(name)
+    local gear = ns.Setting("gearShow") and ns.GearInfo(name)
+    if p and (ns.IsKnown(p) or (p.count or 0) > 0) then
+        tooltip:AddLine(ns.IconMarkup(p, 14) .. " " .. ns.Summary(p, true), 1, 1, 1)
+        local tags = ns.TagText(p)
+        if tags then tooltip:AddLine(tags, 1, 1, 1, true) end
+        if p.note then tooltip:AddLine("\"" .. ns.Escape(p.note) .. "\"", 0.94, 0.89, 0.80, true) end
+        if gear then tooltip:AddLine(ns.GearLine(gear), 0.86, 0.82, 0.74) end
+        ns.AddGuildLines(tooltip, p, "")
+    elseif gear then
+        tooltip:AddLine(ns.GearLine(gear), 0.86, 0.82, 0.74)
+    end
 end
 
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then

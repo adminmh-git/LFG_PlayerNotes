@@ -238,6 +238,9 @@ function T:OpenManualPrompt()
         group = self:GroupFromSession(session, nil)
         local instance = CurrentInstance()
         group.title = instance or group.title
+        group.current = true
+        -- Gear check: look at everyone in range now.
+        if ns.GearScore then ns.GearScore:CheckGroup() end
     else
         group = ns.db and ns.db.lastGroup
     end

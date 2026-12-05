@@ -40,19 +40,23 @@ local function Field(tbl, key, kind)
     return ok and Plain(value, kind) or nil
 end
 
--- Known players of a listing (or whisper), leader first:
--- { { p = record, leader = bool }, ... }
+-- Players of a listing (or whisper) we know anything about, leader first:
+-- { { name, p = record or nil, gear = gear info or nil, leader = bool }, ... }
 local function KnownPlayers(entry)
     local known, seen = {}, {}
+    local showGear = ns.Setting("gearShow")
     local function Add(name, isLeader)
-        local p = name and ns.Get(name)
-        if not p then return end
-        local key = p.name:lower()
+        local clean = name and ns.FromListingName(name)
+        if not clean then return end
+        local key = clean:lower()
         if seen[key] then
             if isLeader then seen[key].leader = true end
             return
         end
-        local item = { p = p, leader = isLeader }
+        local p = ns.Get(clean)
+        local gear = showGear and ns.GearInfo(clean) or nil
+        if not p and not gear then return end
+        local item = { name = p and p.name or clean, p = p, gear = gear, leader = isLeader }
         seen[key] = item
         known[#known + 1] = item
     end
@@ -64,32 +68,49 @@ local function KnownPlayers(entry)
     return known
 end
 
--- The one player whose icon the row shows (own ratings first, then the
+-- The one player whose rating icon the row shows (own ratings first, then the
 -- guild's where you have none).
 local function Notable(known)
     local best, bestRating
     for _, item in ipairs(known) do
-        if ns.Effective(item.p) == 1 then return item end
+        if item.p and ns.Effective(item.p) == 1 then return item end
     end
     for _, item in ipairs(known) do
-        if item.leader and ns.IsKnown(item.p) then return item end
+        if item.p and item.leader and ns.IsKnown(item.p) then return item end
     end
     for _, item in ipairs(known) do
-        local rating = ns.Effective(item.p)
+        local rating = item.p and ns.Effective(item.p)
         if rating and (not best or rating > bestRating) then best, bestRating = item, rating end
     end
     if best then return best end
     for _, item in ipairs(known) do
-        if ns.IsKnown(item.p) then return item end
+        if item.p and ns.IsKnown(item.p) then return item end
     end
     if ns.Setting("showSeen") then
-        for _, item in ipairs(known) do if item.leader then return item end end
-        return known[1]
+        for _, item in ipairs(known) do if item.p and item.leader then return item end end
+        for _, item in ipairs(known) do if item.p then return item end end
+    end
+end
+
+-- The player whose gear score the row shows: the solo player or the leader.
+local function GearSubject(known)
+    for _, item in ipairs(known) do
+        if item.leader and item.gear then return item end
+    end
+end
+
+-- One player's lines in a tooltip.
+local function AddPlayerLines(tooltip, item)
+    if item.p then
+        ns.AddTooltipLines(tooltip, item.p, true)
+    elseif item.gear then
+        tooltip:AddDoubleLine("|c" .. ns.ClassHex(item.gear.c) .. ns.Escape(item.name) .. "|r",
+            ns.GearLine(item.gear), 1, 1, 1, 0.86, 0.82, 0.74)
     end
 end
 
 ---------------------------------------------------------------------------
--- Row icon
+-- Row icon + gear score
 ---------------------------------------------------------------------------
 
 local function ShownWidth(region)
@@ -100,9 +121,28 @@ local function ShownWidth(region)
     return 0
 end
 
+-- Lays out icon and "1850 2d" inside the badge; returns its width (0 = empty).
+local function LayoutBadge(badge)
+    local x = 0
+    badge.icon:SetShown(badge.item ~= nil)
+    if badge.item then x = BADGE_SIZE end
+    if badge.gearItem then
+        badge.gs:SetText(ns.GearShort(badge.gearItem.gear, true))
+        badge.gs:ClearAllPoints()
+        badge.gs:SetPoint("LEFT", badge, "LEFT", x > 0 and x + 3 or 0, 0)
+        badge.gs:Show()
+        x = (x > 0 and x + 3 or 0) + math.ceil(badge.gs:GetUnboundedStringWidth() or 0)
+    else
+        badge.gs:Hide()
+    end
+    badge:SetWidth(math.max(1, x))
+    return x
+end
+
 local function PlaceBadge(row)
     local badge = row.lfgPlayerNotes
-    if not badge.item then
+    local width = LayoutBadge(badge)
+    if width <= 0 then
         badge:Hide()
         return
     end
@@ -117,7 +157,7 @@ local function PlaceBadge(row)
     -- keep name + icons + badge inside the host's name column.
     local available = Plain(row.nameAvailableWidth, "number")
     if available then
-        local reserved = ShownWidth(row.nameClassIcon) + ShownWidth(row.newPlayerFriendlyIcon) + BADGE_SIZE + BADGE_GAP
+        local reserved = ShownWidth(row.nameClassIcon) + ShownWidth(row.newPlayerFriendlyIcon) + width + BADGE_GAP
         local text = math.ceil(name:GetUnboundedStringWidth() or 0)
         badge.applying = true
         name:SetWidth(math.max(1, math.min(text, available - reserved)))
@@ -131,14 +171,14 @@ end
 local function UpdateBadge(row)
     local badge = row.lfgPlayerNotes
     local entry = Plain(row.entry, "table")
-    local item
+    badge.known, badge.item, badge.gearItem = nil, nil, nil
     if entry and ns.db and ns.Setting("lfgBadges") then
         badge.known = KnownPlayers(entry)
-        item = Notable(badge.known)
+        badge.item = Notable(badge.known)
+        badge.gearItem = GearSubject(badge.known)
     end
-    badge.item = item
-    if item then
-        local look, fromGuild = ns.Look(item.p)
+    if badge.item then
+        local look, fromGuild = ns.Look(badge.item.p)
         badge.icon:SetTexture(look.icon)
         badge.icon:SetAlpha(fromGuild and 0.7 or 1)
     end
@@ -150,30 +190,29 @@ local function ShowBadgeTooltip(badge)
     if not known or #known == 0 then return end
     GameTooltip:SetOwner(badge, "ANCHOR_RIGHT")
     GameTooltip:SetText(ns.TITLE, 1, 0.82, 0)
-    for _, item in ipairs(known) do
-        ns.AddTooltipLines(GameTooltip, item.p, true)
-    end
+    for _, item in ipairs(known) do AddPlayerLines(GameTooltip, item) end
     GameTooltip:AddLine("Click to open, right-click to rate.", 0.55, 0.52, 0.47)
     GameTooltip:Show()
 end
 
 local function OnBadgeClick(badge, button)
-    local item = badge.item
+    local item = badge.item or badge.gearItem
     if not item then return end
     GameTooltip:Hide()
+    local name = item.name
     if button == "RightButton" then
         ns.W.Menu(badge, function(root)
-            root:CreateTitle(item.p.name)
+            root:CreateTitle(name)
             for value = 4, 1, -1 do
                 local look = ns.RATINGS[value]
                 root:CreateRadio("|cff" .. look.hex .. look.label .. "|r",
-                    function() return item.p.rating == value end,
-                    function() ns.SetRating(item.p.name, ns.Toggle(item.p.rating, value)) end)
+                    function() local p = ns.Get(name); return p ~= nil and p.rating == value end,
+                    function() local p = ns.Get(name); ns.SetRating(name, ns.Toggle(p and p.rating, value)) end)
             end
-            root:CreateButton("Open note ...", function() ns.List:Open(item.p.name, true, true) end)
+            root:CreateButton("Open note ...", function() ns.List:Open(name, true, true) end)
         end)
     else
-        ns.List:Open(item.p.name, true)
+        ns.List:Open(name, true)
     end
 end
 
@@ -193,7 +232,12 @@ local function Attach(row)
     badge:SetSize(BADGE_SIZE, BADGE_SIZE)
     badge:SetFrameLevel(row:GetFrameLevel() + 3)
     badge.icon = badge:CreateTexture(nil, "OVERLAY")
-    badge.icon:SetAllPoints()
+    badge.icon:SetSize(BADGE_SIZE, BADGE_SIZE)
+    badge.icon:SetPoint("LEFT", badge, "LEFT", 0, 0)
+    badge.gs = badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    badge.gs:SetJustifyH("LEFT")
+    badge.gs:SetWordWrap(false)
+    badge.gs:Hide()
     badge:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     badge:SetScript("OnClick", OnBadgeClick)
     badge:SetScript("OnEnter", ShowBadgeTooltip)
@@ -205,7 +249,7 @@ local function Attach(row)
     -- name afterwards (UpdateNameIcons), and so does the row layout.
     hooksecurefunc(name, "SetText", function() Safe(UpdateBadge, row) end)
     hooksecurefunc(name, "SetWidth", function()
-        if not badge.applying and badge.item then Safe(PlaceBadge, row) end
+        if not badge.applying and (badge.item or badge.gearItem) then Safe(PlaceBadge, row) end
     end)
 end
 
@@ -233,7 +277,7 @@ local function AppendTooltip(tooltip, entry)
     if #known == 0 then return end
     tooltip:AddLine(" ")
     tooltip:AddLine("Played with", 1, 0.82, 0)
-    for _, item in ipairs(known) do ns.AddTooltipLines(tooltip, item.p, true) end
+    for _, item in ipairs(known) do AddPlayerLines(tooltip, item) end
 end
 
 local function WrapTooltip()
@@ -249,14 +293,18 @@ local function WrapTooltip()
     end
 end
 
--- "60 [roles]" -> "60 [roles] [icon]" for players you know.
+-- "60 [roles]" -> "60 [roles] [icon] 1850 2d" for players you know.
 local function WithIcon(details, member)
     if not ns.db or not ns.Setting("lfgBadges") then return details end
-    local p = ns.Get(Field(member, "name", "string"))
-    if not p or not (ns.IsKnown(p) or ns.Setting("showSeen")) then return details end
-    local icon = ns.IconMarkup(p, 14)
-    if type(details) ~= "string" or details == "" then return icon end
-    return details .. " " .. icon
+    local name = Field(member, "name", "string")
+    local p = ns.Get(name)
+    local extra = {}
+    if p and (ns.IsKnown(p) or ns.Setting("showSeen")) then extra[#extra + 1] = ns.IconMarkup(p, 14) end
+    local gear = ns.Setting("gearShow") and ns.GearInfo(name)
+    if gear then extra[#extra + 1] = ns.GearShort(gear, true) end
+    if #extra == 0 then return details end
+    if type(details) ~= "string" or details == "" then return table.concat(extra, " ") end
+    return details .. " " .. table.concat(extra, " ")
 end
 
 local function WrapMemberDetails(original)
@@ -299,7 +347,9 @@ local function Install()
 end
 
 ns.Listen(function(what)
-    if what == "player" or what == "import" or what == "settings" or what == "guild" then RefreshRows() end
+    if what == "player" or what == "import" or what == "settings" or what == "guild" or what == "gear" then
+        RefreshRows()
+    end
 end)
 
 if not Install() then

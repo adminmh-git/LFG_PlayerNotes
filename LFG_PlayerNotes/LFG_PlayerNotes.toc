@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## Title: LFG - Player Notes
 ## Category: Group Finder
-## Notes: Remembers everyone you grouped with. Rate them (Avoid / OK / Good / Great), set their role, add tags and a note, share ratings with guild mates who use the add-on, and see it at a glance in "LFG - How It Should Be", in unit tooltips and in the player list (/lfgnotes). Asks to rate the group after a dungeon.
+## Notes: Remembers everyone you grouped with. Rate them (Avoid / OK / Good / Great), set their role, add tags and a note, remember their gear score (with the date you saw it), share ratings and gear scores with guild mates who use the add-on, and see it at a glance in "LFG - How It Should Be", in unit tooltips and in the player list (/lfgnotes). Asks to rate the group after a dungeon.
 ## Author: adminmh-git
-## Version: 0.2.0
+## Version: 0.3.0
 ## OptionalDeps: LFG - How It Should Be, ForeverDungeonJournal
 ## SavedVariables: LFG_PlayerNotesDB
 ## IconTexture: Interface\Icons\INV_Misc_Note_02
@@ -18,6 +18,7 @@ Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
 Core.lua
 Widgets.lua
 Tracker.lua
+Gear.lua
 Sync.lua
 Prompt.lua
 List.lua

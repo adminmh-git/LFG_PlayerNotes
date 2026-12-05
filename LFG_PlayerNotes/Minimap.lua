@@ -34,6 +34,9 @@ function M.FillTooltip(tt)
     local total, rated = Counts()
     tt:AddLine(("%d %s · %d rated"):format(total, ns.Plural(total, "player"), rated), 1, 1, 1)
     if ns.Sync then tt:AddLine(ns.Sync:Status(), 0.8, 0.8, 0.8) end
+    local gear = 0
+    for _ in pairs(ns.db.gear) do gear = gear + 1 end
+    tt:AddLine(gear .. " gear " .. ns.Plural(gear, "score") .. " seen yourself", 0.8, 0.8, 0.8)
     local last = ns.db.lastGroup
     if ns.db.session or (last and last.members and #last.members > 0) then
         tt:AddLine(" ")
@@ -50,7 +53,7 @@ function M.ShowMenu(owner)
     ns.W.Menu(owner, function(root)
         root:CreateTitle(ns.TITLE)
         root:CreateButton("Open player list", function() ns.List:Open() end)
-        root:CreateButton("Rate current or last group", function() ns.Tracker:OpenManualPrompt() end)
+        root:CreateButton("Check / rate current group", function() ns.Tracker:OpenManualPrompt() end)
         root:CreateDivider()
         ns.BuildSettingsMenu(root)
         root:CreateDivider()

@@ -56,6 +56,21 @@ Scholomance
     changes go out a few seconds after your last click.
   - All your characters are one voice. Untick a guild mate under Guild sync > Guild members to
     ignore their ratings.
+- **Gear score, with the date you saw it:** Forever's Group Finder sends no item level, and gear
+  can only be inspected near a player. So the add-on remembers the last gear score it saw for
+  everyone, with the date:
+  - Group members are checked automatically when they come into inspect range (out of combat,
+    a few seconds apart). Players you mouse over or target are checked too (setting).
+    Inspections by other add-ons (tooltips, GearScore add-ons, the inspect window) are picked
+    up as well.
+  - The LFG rows show it after the name, with its age: `1850 today`, `1850 3d`, `1850 2w`. The
+    tooltips show `GS 1850 · iLvl 58 · seen Dec 03 by Bren Harrow`.
+  - It is the same number GearScore Forever and TacoTip show: the GearScoreLite formula, plus
+    GearScore Forever's extra table for epics below item level 100.
+  - Guild mates share the gear scores they saw. The newest value wins and names who saw it.
+  - "Your group" (list window, minimap menu, `/lfgnotes rate`) shows the gear score of
+    everyone in your group, for a quick check before the dungeon.
+  - Values are kept for 90 days. Players you only inspected do not clutter your player list.
 - **Minimap button:** left-click opens the list. Right-click opens a menu to rate your group,
   sync with the guild or change settings. EllesmereUI and other minimap bars collect it like
   any LibDBIcon button. `/lfgnotes minimap` shows or hides it.
@@ -94,6 +109,8 @@ Forever names are unique per region).
 - Nothing in LFG - How It Should Be is changed on disk; the add-on hooks it at runtime. If a
   future version renames the hooked functions, the LFG part switches itself off with one chat
   message, and the rest keeps working.
+- Inspecting is throttled (one request every 1.5 s at most), never happens in combat or while
+  the inspect window is open, and skips players checked in the last 30 minutes.
 - No /who lookups. The only traffic is guild sync: addon messages in the guild channel
   (AceComm, prefix `LFGPN1`), only while "Share ratings with my guild" is on. Nothing is sent
   during a chat lockdown; it goes out afterwards.
