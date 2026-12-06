@@ -215,6 +215,12 @@ function W.Window(name, width, height, title)
     W.Backdrop(f, C.bg, C.border)
     f.title = W.Text(f, "GameFontNormal", title, C.heading)
     f.title:SetPoint("TOPLEFT", 12, -10)
+    -- Version tag after the title, so everyone sees which version they run
+    -- (other windows also name the add-on).
+    local tag = "v" .. (ns.VERSION or "?")
+    if title ~= ns.TITLE then tag = ns.TITLE .. " " .. tag end
+    f.version = W.Text(f, "GameFontDisableSmall", tag, C.faint)
+    f.version:SetPoint("LEFT", f.title, "RIGHT", 8, 0)
     local close = CreateFrame("Button", nil, f)
     close:SetSize(20, 20)
     close:SetPoint("TOPRIGHT", -6, -6)

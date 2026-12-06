@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- The version is shown in every window's header (player list: `LFG - Player Notes v0.3.2`;
+  the group window also names the add-on).
+
 ## 0.3.1
 
 - Player list: class filter. Tick one or more classes (only classes in your list are offered,

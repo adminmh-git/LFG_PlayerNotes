@@ -394,6 +394,7 @@ check(lua.eval('not (LFGPlayerNotesPrompt and LFGPlayerNotesPrompt:IsShown())'),
 run('combat = false; FireEvent("PLAYER_REGEN_ENABLED")')
 check(lua.eval('LFGPlayerNotesPrompt and LFGPlayerNotesPrompt:IsShown()'), "after combat: prompt opens")
 check(lua.eval('LFGPlayerNotesPrompt.subtitle:GetText():find("Scholomance") and LFGPlayerNotesPrompt.subtitle:GetText():find("25 min")'), "prompt subtitle names dungeon and time")
+check(lua.eval('LFGPlayerNotesPrompt.version:GetText() == "LFG - Player Notes v0.1.0-test"'), "prompt header shows add-on name and version")
 check(lua.eval('ns.db.players["grimbold axe"].runs[#ns.db.players["grimbold axe"].runs].place == "Stratholme, Scholomance"'), "two dungeons in one group are joined")
 
 # ---------------------------------------------------------------- 3. prompt interactions
@@ -419,6 +420,7 @@ run('promptRow.tagsButton:Click(); FindItem(LastMenu, "Ninja"):select()')
 check(lua.eval('ns.db.players["grimbold axe"].tags.ninja == true and promptRow.tagsButton.label:GetText() == "Tags (1)"'), "tag via menu")
 run('promptRow.noteButton:Click()')
 check(lua.eval('LFGPlayerNotesList:IsShown()'), "Note opens the player list")
+check(lua.eval('LFGPlayerNotesList.version:GetText() == "v0.1.0-test"'), "list header shows the version")
 
 # ---------------------------------------------------------------- 4. list window
 print("4. player list")
