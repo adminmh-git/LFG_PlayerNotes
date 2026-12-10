@@ -3,7 +3,7 @@
 ## Category: Group Finder
 ## Notes: Remembers everyone you grouped with. Rate them (Avoid / OK / Good / Great), set their role, add tags and a note, remember their gear score (with the date you saw it), share ratings and gear scores with guild mates who use the add-on, and see it at a glance in "LFG - How It Should Be", in unit tooltips and in the player list (/lfgnotes). Asks to rate the group after a dungeon.
 ## Author: adminmh-git
-## Version: 0.3.2
+## Version: 0.3.3
 ## OptionalDeps: LFG - How It Should Be, ForeverDungeonJournal
 ## SavedVariables: LFG_PlayerNotesDB
 ## IconTexture: Interface\Icons\INV_Misc_Note_02

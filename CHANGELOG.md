@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.3
+
+- LFG - How It Should Be 1.9.10 and later end the listing tooltip with click hints
+  ("Shift + click to invite", "Ctrl + click to hide listing", "Right click for more options").
+  The "Played with" section now goes above those hints again instead of below them. This also
+  works when LFG - How It Should Be runs in another language. Without hints, the section stays
+  at the end as before.
+- Checked against LFG - How It Should Be 1.9.12 and ForeverDungeonJournal 3.0.6.
+
 ## 0.3.2
 
 - The version is shown in every window's header (player list: `LFG - Player Notes v0.3.2`;

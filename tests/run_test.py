@@ -1,4 +1,4 @@
-"""Offline tests for LFG_PlayerNotes: Lua syntax check of every file, then a run
+﻿"""Offline tests for LFG_PlayerNotes: Lua syntax check of every file, then a run
 of the addon against a mock of the WoW API (strict: unknown widget methods fail)
 and of the "LFG - How It Should Be" parts it hooks.
 
@@ -287,13 +287,29 @@ function GetInstanceInfo() if instance then return instance[1], instance[2] end 
 function GetRealZoneText() return instance and instance[1] or zone end
 function GetZoneText() return GetRealZoneText() end
 
----------------------------------------------------------------- host mock (LFG - How It Should Be 1.9.6)
+---------------------------------------------------------------- host mock (LFG - How It Should Be 1.9.12)
 function MakeHost()
   LFGEnhanced = {}
   local addon = LFGEnhanced
+  addon.Locale = { map = {} }                                   -- Locale.lua: translated or the key
+  function addon.Locale.Text(key) return addon.Locale.map[key] or key end
   function addon.CreateRoleBadge(parent, size) return CreateFrame("Frame", nil, parent) end
-  function addon.PopulateListingTooltip(tooltip, entry)
+  function addon.PopulateListingTooltip(tooltip, entry)        -- Details.lua
     tooltip:ClearLines(); tooltip:SetText("Player location"); tooltip:AddLine("Stratholme")
+    if entry.bosses then
+      tooltip:AddLine(" ")
+      tooltip:AddLine("Bosses defeated: 1", 1, 0.82, 0)
+      tooltip:AddLine("Baron Rivendare", 1, 0.2, 0.2, true)
+    end
+    if entry.name and not entry.isWhisper and not entry.isDelisted then
+      tooltip:AddLine(" ")
+      if entry.fail then error("host tooltip broke") end
+      if not entry.hasSelf then
+        tooltip:AddLine(addon.Locale.Text(entry.isGroup and "Shift + click to request invite" or "Shift + click to invite"), 0.6, 0.6, 0.6)
+        tooltip:AddLine(addon.Locale.Text("Ctrl + click to hide listing"), 0.6, 0.6, 0.6)
+      end
+      tooltip:AddLine(addon.Locale.Text("Right click for more options"), 0.6, 0.6, 0.6)
+    end
     return true
   end
   function addon.GroupRosterMemberDetails(member, level) return level and tostring(level) or "" end
@@ -499,8 +515,40 @@ check(lua.eval('wrow.lfgPlayerNotes:IsShown() and wrow.lfgPlayerNotes.icon.file:
 run('ns.SetSetting("showSeen", false)')
 check(lua.eval('not wrow.lfgPlayerNotes:IsShown()'), "grey dot follows the setting")
 run('ns.SetSetting("showSeen", true)')
-run('GameTooltip:ClearLines(); LFGEnhanced.PopulateListingTooltip(GameTooltip, { name = "Grimbold Axe", members = { { name = "Grimbold Axe", isLeader = true } } })')
+run('''
+hostAddLine, hostAddDouble = rawget(GameTooltip, "AddLine"), rawget(GameTooltip, "AddDoubleLine")
+-- host in another language: the hints are matched in that language
+LFGEnhanced.Locale.map = { ["Shift + click to request invite"] = "Umschalt + Klick: Einladung anfragen",
+  ["Ctrl + click to hide listing"] = "Strg + Klick: ausblenden", ["Right click for more options"] = "Rechtsklick: mehr Optionen" }
+function TipIndex(text) for i, l in ipairs(GameTooltip.lines) do if l == text then return i end end end
+function TipLast() return GameTooltip.lines[#GameTooltip.lines] end
+function TipShow(entry)
+  GameTooltip:ClearLines()
+  return LFGEnhanced.PopulateListingTooltip(GameTooltip, entry)
+end
+known = { { name = "Grimbold Axe", isLeader = true } }
+TipShow({ name = "Grimbold Axe", isGroup = true, bosses = true, members = known })
+''')
 check(lua.eval('TooltipText(GameTooltip):find("Played with") and TooltipText(GameTooltip):find("Good")'), "host tooltip gets a Played with section")
+check(lua.eval('TipIndex("Played with") > TipIndex("Baron Rivendare") and TipIndex("Played with") < TipIndex("Umschalt + Klick: Einladung anfragen")'),
+      "Played with sits between the host's info and its click hints (translated hints)")
+check(lua.eval('GameTooltip.lines[TipIndex("Umschalt + Klick: Einladung anfragen") - 1] == " " and GameTooltip.lines[TipIndex("Played with") - 1] == " "'),
+      "blank line kept before the hints and before Played with")
+check(lua.eval('TipLast() == "Rechtsklick: mehr Optionen" and GameTooltip.lines[TipIndex("Bosses defeated: 1") - 1] == " "'),
+      "hints stay last, the earlier blank line stays in place")
+check(lua.eval('rawget(GameTooltip, "AddLine") == hostAddLine and rawget(GameTooltip, "AddDoubleLine") == hostAddDouble'), "tooltip line methods restored")
+run('LFGEnhanced.Locale.map = {}; TipShow({ name = "Grimbold Axe", hasSelf = true, members = known })')
+check(lua.eval('TipIndex("Played with") < TipIndex("Right click for more options") and TipLast() == "Right click for more options"'),
+      "own listing: Played with before the only hint (English)")
+run('TipShow({ name = "Grimbold Axe", isWhisper = true, bosses = true, members = known })')
+check(lua.eval('TipIndex("Played with") == TipIndex("Baron Rivendare") + 2 and GameTooltip.lines[TipIndex("Played with") - 1] == " " and not TipIndex("Right click for more options")'),
+      "no hints (whisper): Played with at the end as before")
+run('TipShow({ name = "Stranger Danger", members = { { name = "Stranger Danger", isLeader = true } } })')
+check(lua.eval('TooltipText(GameTooltip) == "Player location\\nStratholme\\n \\nShift + click to invite\\nCtrl + click to hide listing\\nRight click for more options"'),
+      "strangers: host tooltip unchanged")
+run('tipOk, tipErr = pcall(TipShow, { name = "Grimbold Axe", fail = true, members = known })')
+check(lua.eval('not tipOk and tostring(tipErr):find("host tooltip broke") and rawget(GameTooltip, "AddLine") == hostAddLine'),
+      "host error passes through, methods restored")
 run('details = LFGEnhanced.CreateListingDetails(nil, { memberDetails = LFGEnhanced.MemberDetailsCaptured })')
 check(lua.eval('details.options.memberDetails({ name = "Grimbold Axe" }, 60):find("^60 |T")'), "details roster: icon after level")
 check(lua.eval('details.options.memberDetails({ name = "Stranger Danger" }, 60) == "60"'), "details roster: strangers unchanged")

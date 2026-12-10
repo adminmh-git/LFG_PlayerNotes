@@ -36,7 +36,7 @@ Scholomance
     (setting).
   - Hover the icon: everyone you know in that group, with rating, role, tags and note. Click
     it to open the player, right-click it to rate.
-  - The row's hover tooltip gets a "Played with" section.
+  - The row's hover tooltip gets a "Played with" section, above the host's click hints.
   - The details panel and the invite popup show the icon next to the player's name.
 - **Unit tooltips:** hovering a player you know adds the rating line and the note.
 - **Right-click menus** (unit frames, chat names, friends, guild): an "LFG Notes" entry to rate

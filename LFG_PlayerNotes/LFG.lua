@@ -5,7 +5,8 @@
 --   leader, else the best-rated member); hover lists everyone you know in
 --   the group, click opens the player.
 -- * Row hover tooltip (the host's "Player location" tooltip): a "Played
---   with" section for every known player in the listing.
+--   with" section for every known player in the listing, placed before the
+--   host's click hints.
 -- * Details panel title and roster, invite popup: the icon after the name.
 --
 -- Nothing in the host is edited; everything is hooked at runtime:
@@ -20,6 +21,7 @@
 local _, ns = ...
 local HOST_NAME = "LFG - How It Should Be"
 local Plain = ns.Plain
+local unpack = unpack or table.unpack
 
 local host
 local installed = false
@@ -280,13 +282,104 @@ local function AppendTooltip(tooltip, entry)
     for _, item in ipairs(known) do AddPlayerLines(tooltip, item) end
 end
 
+-- The host (1.9.10+) ends its listing tooltip with a blank line and click
+-- hints ("Shift + click to invite", "Ctrl + click to hide listing", "Right
+-- click for more options"). "Played with" goes before that blank line; when
+-- no hint follows a blank line, it goes at the end as before.
+local HINT_KEYS = {
+    "Shift + click to request invite", "Shift + click to invite", "Shift + click to suggest invite",
+    "Shift + click to invite or suggest invite", "Ctrl + click to hide listing",
+    "Alt + click to hide listing", "Right click for more options",
+}
+local hintTexts
+local function HintTexts()
+    if hintTexts then return hintTexts end
+    local set = {}
+    local locale = Plain(host.Locale, "table")
+    local translate = locale and locale.Text
+    for _, key in ipairs(HINT_KEYS) do
+        set[key] = true
+        if type(translate) == "function" then
+            local ok, text = pcall(translate, key)
+            if ok and type(text) == "string" then set[text] = true end
+        end
+    end
+    hintTexts = set  -- the host's language only changes with a reload
+    return set
+end
+
+-- While the host fills the tooltip, its line methods are shadowed on the
+-- tooltip itself: a blank line is held back until the next line shows
+-- whether the click hints start there. insert() adds our block; it runs at
+-- most once. Returns a function that removes the shadows again.
+local LINE_METHODS = { "AddLine", "AddDoubleLine", "AddTexture" }
+local function ShadowLines(tooltip, hints, insert)
+    local saved, base = {}, {}
+    for _, name in ipairs(LINE_METHODS) do
+        saved[name] = rawget(tooltip, name)
+        base[name] = tooltip[name]
+    end
+    local held
+    local passing = false
+    local function Flush()
+        if not held then return end
+        local args = held
+        held = nil
+        base.AddLine(tooltip, unpack(args, 1, args.n))
+    end
+    local function Insert()
+        passing = true
+        local ok, err = pcall(insert)
+        passing = false
+        if not ok then ns.ReportError("LFG tooltip", err) end
+    end
+    tooltip.AddLine = function(self, text, ...)
+        if passing or self ~= tooltip then return base.AddLine(self, text, ...) end
+        if held then
+            if type(text) == "string" and hints[text] then Insert() end
+            Flush()
+        end
+        if text == " " then
+            held = { n = select("#", ...) + 1, text, ... }
+            return
+        end
+        return base.AddLine(self, text, ...)
+    end
+    for _, name in ipairs({ "AddDoubleLine", "AddTexture" }) do
+        if type(base[name]) == "function" then
+            tooltip[name] = function(self, ...)
+                if not passing and self == tooltip then Flush() end
+                return base[name](self, ...)
+            end
+        end
+    end
+    return function()
+        for _, name in ipairs(LINE_METHODS) do tooltip[name] = saved[name] end
+        Flush()
+    end
+end
+
 local function WrapTooltip()
     local original = host.PopulateListingTooltip
     if type(original) ~= "function" then return end
     host.PopulateListingTooltip = function(tooltip, entry, ...)
-        local result = original(tooltip, entry, ...)
-        if result then
-            local ok, err = pcall(AppendTooltip, tooltip, entry)
+        local inserted = false
+        local function Insert()
+            if inserted then return end
+            inserted = true
+            AppendTooltip(tooltip, entry)
+        end
+        local restore
+        if type(tooltip) == "table" and type(tooltip.AddLine) == "function" then
+            local ok, result = pcall(ShadowLines, tooltip, HintTexts(), Insert)
+            if ok then restore = result else ns.ReportError("LFG tooltip", result) end
+        end
+        local results = { pcall(original, tooltip, entry, ...) }
+        if restore then restore() end
+        if not results[1] then error(results[2], 0) end
+        local result = results[2]
+        if result and not inserted then
+            local ok, err = pcall(Insert)
             if not ok then ns.ReportError("LFG tooltip", err) end
         end
         return result
